@@ -1,0 +1,27 @@
+# Secrets & local environment files
+.env
+**/.env
+*.token
+**/state/hud.token
+**/state/adb_config.json
+
+# Runtime state, databases, and logs
+**/state/*.db
+**/state/*.db-shm
+**/state/*.db-wal
+**/state/heal_audit.jsonl
+**/state/*.log
+**/state/airllm-model/
+logs/
+**/*.log
+
+# Backup files
+**/*.bak.*
+
+# Virtual environments & caches
+.venv/
+.venv-airllm/
+**/.venv*/
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
