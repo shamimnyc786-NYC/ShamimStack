@@ -1,0 +1,166 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="JARVIS // ShamimStack HUD"
+        Height="680" Width="880" MinWidth="760" MinHeight="560"
+        WindowStartupLocation="CenterScreen"
+        Background="#0D1117" Foreground="#E6EDF3"
+        FontFamily="Segoe UI">
+    <DockPanel LastChildFill="True">
+
+        <!-- Bottom Footer: ChatGPT Regular Sign-In vs FreeLLMAPI Switcher -->
+        <Border DockPanel.Dock="Bottom" Background="#161B22" BorderBrush="#30363D" BorderThickness="0,1,0,0" Padding="12,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse x:Name="AuthDot" Width="10" Height="10" Fill="#3FB950" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="TxtAuthStatus" Text="Checking ChatGPT auth..." FontSize="12" FontWeight="SemiBold"
+                               Foreground="#E6EDF3" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                </StackPanel>
+
+                <ToggleButton x:Name="BtnAuthToggle" Grid.Column="1" Content="Switch to Regular ChatGPT"
+                              Height="30" Padding="12,0" Margin="8,0,6,0" Background="#238636" Foreground="#FFFFFF"
+                              BorderThickness="0" FontWeight="SemiBold" Cursor="Hand"/>
+
+                <Button x:Name="BtnCodexLogin" Grid.Column="2" Content="codex login"
+                        Height="30" Padding="10,0" Margin="0,0,6,0" Background="#21262D" Foreground="#C9D1D9"
+                        BorderBrush="#30363D" BorderThickness="1" Cursor="Hand"/>
+
+                <Button x:Name="BtnRepairChatGpt" Grid.Column="3" Content="Repair &amp; Launch ChatGPT"
+                        Height="30" Padding="10,0" Background="#3D1D20" Foreground="#FFD8D8"
+                        BorderBrush="#F85149" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"/>
+            </Grid>
+        </Border>
+
+        <!-- Main Body -->
+        <Grid Margin="16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- Header -->
+            <Grid Grid.Row="0" Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="JARVIS // SHAMIMSTACK HUD" FontSize="20" FontWeight="Bold" Foreground="#58A6FF"/>
+                    <TextBlock x:Name="TxtSubtitle" Text="Gate 4 Local AI Workstation, Tailscale &amp; Auth Control"
+                               FontSize="12" Foreground="#8B949E" Margin="0,2,0,0"/>
+                </StackPanel>
+
+                <Button x:Name="BtnRefresh" Grid.Column="1" Content="Refresh Heartbeat"
+                        Height="32" Padding="12,0" Margin="0,0,8,0" Background="#1F6FEB" Foreground="#FFFFFF"
+                        BorderThickness="0" FontWeight="SemiBold" Cursor="Hand"/>
+
+                <Button x:Name="BtnOpenFolder" Grid.Column="2" Content="Open Jarvis Folder"
+                        Height="32" Padding="12,0" Background="#21262D" Foreground="#E6EDF3"
+                        BorderBrush="#30363D" BorderThickness="1" Cursor="Hand"/>
+            </Grid>
+
+            <!-- Live Status Cards -->
+            <UniformGrid Grid.Row="1" Columns="3" Margin="0,0,0,12">
+                <Border Background="#161B22" BorderBrush="#30363D" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,8,8">
+                    <StackPanel>
+                        <TextBlock Text="OLLAMA (:11434)" FontSize="11" FontWeight="Bold" Foreground="#8B949E"/>
+                        <TextBlock x:Name="StOllama" Text="Checking..." FontSize="14" FontWeight="Bold" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </Border>
+                <Border Background="#161B22" BorderBrush="#30363D" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,8,8">
+                    <StackPanel>
+                        <TextBlock Text="FREELMMAPI (:3001)" FontSize="11" FontWeight="Bold" Foreground="#8B949E"/>
+                        <TextBlock x:Name="StFreeApi" Text="Checking..." FontSize="14" FontWeight="Bold" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </Border>
+                <Border Background="#161B22" BorderBrush="#30363D" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,8">
+                    <StackPanel>
+                        <TextBlock Text="LLAMA / ATC (:1338 / :1339)" FontSize="11" FontWeight="Bold" Foreground="#8B949E"/>
+                        <TextBlock x:Name="StLocalPorts" Text="Checking..." FontSize="14" FontWeight="Bold" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </Border>
+                <Border Background="#161B22" BorderBrush="#30363D" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,8,0">
+                    <StackPanel>
+                        <TextBlock Text="GALAXY A56 (100.80.120.118)" FontSize="11" FontWeight="Bold" Foreground="#8B949E"/>
+                        <TextBlock x:Name="StA56" Text="Checking..." FontSize="14" FontWeight="Bold" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </Border>
+                <Border Background="#161B22" BorderBrush="#30363D" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,8,0">
+                    <StackPanel>
+                        <TextBlock Text="GALAXY S22 ULTRA (100.83.234.40)" FontSize="11" FontWeight="Bold" Foreground="#8B949E"/>
+                        <TextBlock x:Name="StS22" Text="Checking..." FontSize="14" FontWeight="Bold" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </Border>
+                <Border Background="#161B22" BorderBrush="#30363D" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,0">
+                    <StackPanel>
+                        <TextBlock Text="HOST / ELEVATION" FontSize="11" FontWeight="Bold" Foreground="#8B949E"/>
+                        <TextBlock x:Name="StHost" Text="Checking..." FontSize="14" FontWeight="Bold" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+
+            <!-- Quick Service Controls -->
+            <WrapPanel Grid.Row="2" Margin="0,0,0,12">
+                <Button x:Name="BtnStartOllama" Content="Start Ollama (Vulkan)" Height="32" Padding="12,0" Margin="0,0,8,6"
+                        Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D" BorderThickness="1" Cursor="Hand"/>
+                <Button x:Name="BtnUnloadOllama" Content="Unload Ollama Models" Height="32" Padding="12,0" Margin="0,0,8,6"
+                        Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D" BorderThickness="1" Cursor="Hand"/>
+                <Button x:Name="BtnStart1339" Content="Run Start-Qwen4-1339" Height="32" Padding="12,0" Margin="0,0,8,6"
+                        Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D" BorderThickness="1" Cursor="Hand"/>
+                <Button x:Name="BtnOpenChatGpt" Content="Open ChatGPT App" Height="32" Padding="12,0" Margin="0,0,8,6"
+                        Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D" BorderThickness="1" Cursor="Hand"/>
+                <Button x:Name="BtnClearLog" Content="Clear Console" Height="32" Padding="12,0" Margin="0,0,0,6"
+                        Background="#21262D" Foreground="#8B949E" BorderBrush="#30363D" BorderThickness="1" Cursor="Hand"/>
+            </WrapPanel>
+
+            <!-- Console & Quick Local Prompt -->
+            <Grid Grid.Row="3">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <TextBox x:Name="TxtLog" Grid.Row="0" Background="#090C10" Foreground="#C9D1D9"
+                         BorderBrush="#30363D" BorderThickness="1" FontFamily="Consolas" FontSize="12"
+                         IsReadOnly="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Padding="10"/>
+
+                <Grid Grid.Row="1" Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="150"/>
+                        <ColumnDefinition Width="140"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <ComboBox x:Name="CmbEndpoint" Grid.Column="0" Height="32" Margin="0,0,6,0" VerticalContentAlignment="Center">
+                        <ComboBoxItem Content="Ollama :11434" IsSelected="True"/>
+                        <ComboBoxItem Content="Local :1339"/>
+                        <ComboBoxItem Content="Local :1338"/>
+                        <ComboBoxItem Content="FreeLLMAPI :3001"/>
+                    </ComboBox>
+
+                    <TextBox x:Name="TxtModel" Grid.Column="1" Text="qwen3.5:4b" Height="32" Margin="0,0,6,0"
+                             Background="#161B22" Foreground="#E6EDF3" BorderBrush="#30363D"
+                             VerticalContentAlignment="Center" Padding="6,0"/>
+
+                    <TextBox x:Name="TxtPrompt" Grid.Column="2" Height="32" Margin="0,0,6,0"
+                             Background="#161B22" Foreground="#E6EDF3" BorderBrush="#30363D"
+                             VerticalContentAlignment="Center" Padding="8,0"/>
+
+                    <Button x:Name="BtnSend" Grid.Column="3" Content="Send Prompt" Height="32" Padding="14,0"
+                            Background="#238636" Foreground="#FFFFFF" BorderThickness="0" FontWeight="SemiBold" Cursor="Hand"/>
+                </Grid>
+            </Grid>
+        </Grid>
+    </DockPanel>
+</Window>
