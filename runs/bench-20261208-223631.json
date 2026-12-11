@@ -1,0 +1,25 @@
+{
+  "timestamp_utc": "2026-12-08T22:36:31.236797+00:00",
+  "prompt": "Summarize in 3 concise bullet points how to safely evaluate quantized local models against cloud fallback routes.",
+  "max_tokens": 512,
+  "results": [
+    {
+      "backend": "Ollama (:11434)",
+      "model": "heretic-gemma4-26b:latest",
+      "status": "OK",
+      "latency_sec": 28.233,
+      "tokens_out": 512,
+      "tok_per_sec": 18.52,
+      "preview": "[thinking] *   Subject: Evaluating quantized local models vs. cloud fallback routes.     *   Goal: Summarize how to do this *safely*.     * "
+    },
+    {
+      "backend": "FreeLLMAPI (:3001/v1)",
+      "model": "auto",
+      "status": "ERR",
+      "latency_sec": 0.014,
+      "tokens_out": 0,
+      "tok_per_sec": null,
+      "preview": "Client error '401 Unauthorized' for url 'http://127.0.0.1:3001/v1/chat/completions'\nFor more information check: https://developer.mozilla.or"
+    }
+  ]
+}
