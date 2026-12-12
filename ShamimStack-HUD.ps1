@@ -1,0 +1,176 @@
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, System.Drawing
+
+$StackDir     = $PSScriptRoot
+$ToolsDir     = Join-Path $env:USERPROFILE 'Tools'
+$CrashLog     = Join-Path $StackDir 'gate4-hud-crash.log'
+$XamlPath     = Join-Path $StackDir 'ShamimStack-HUD.xaml'
+$ChkPs1       = Join-Path $ToolsDir 'ShamimStack-MasterChecklist.ps1'
+$Launcher1339 = Join-Path $env:LOCALAPPDATA 'llama-cpp-vulkan\Start-Qwen-1339.ps1'
+$ApiBase      = 'http://127.0.0.1:8771'
+
+$pwshBin = if (Test-Path -LiteralPath 'C:\Program Files\PowerShell\7\pwsh.exe') {
+    'C:\Program Files\PowerShell\7\pwsh.exe'
+} else { (Get-Command pwsh.exe -ErrorAction Stop).Source }
+
+try {
+    $xmlDoc = New-Object System.Xml.XmlDocument
+    $xmlDoc.Load($XamlPath)
+    $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader($xmlDoc)))
+
+    $ctrl = @{}
+    foreach ($n in @(
+        'PanelFull','PanelOrb','BtnChecklist','BtnPin','BtnOrbMode','BtnTray','BtnClose',
+        'TxtHeartPulse','TxtHeartClock','TxtHeartIo','TxtCpu','BarCpu','TxtGpu','BarGpu',
+        'TxtRam','BarRam','TxtMlLabel','TxtMl','BarMl','TxtOllamaModel','TxtPower',
+        'DotA56','DotS22','TxtGate3001','TxtWsl','BtnSyncWires','BtnPort1339','BtnHealToggle',
+        'PanelApproval','BtnApprove','BtnDismiss','TxtApprovalTitle','TxtApprovalDesc',
+        'BtnCopy','TxtJarvisReply','TxtPrompt','BtnAsk','TxtOrbStat'
+    )) { $ctrl[$n] = $win.FindName($n) }
+
+    $wa = [System.Windows.SystemParameters]::WorkArea
+    $win.Left = [math]::Max(20, $wa.Right - $win.Width - 18)
+    $win.Top  = 24
+    $win.Add_MouseLeftButtonDown({ param($s, $e); if ($e.ButtonState -eq [System.Windows.Input.MouseButtonState]::Pressed) { $win.DragMove() } })
+
+    $script:IsOrb = $false
+    function Set-OrbMode([bool]$enable) {
+        $script:IsOrb = $enable
+        if ($enable) {
+            $ctrl['PanelFull'].Visibility = 'Collapsed'; $ctrl['PanelOrb'].Visibility = 'Visible'
+            $win.Width = 96; $win.Height = 96
+        } else {
+            $ctrl['PanelOrb'].Visibility = 'Collapsed'; $ctrl['PanelFull'].Visibility = 'Visible'
+            $win.Width = 540; $win.Height = 640; $win.Show(); $win.Activate()
+        }
+    }
+
+    $ctrl['PanelOrb'].Add_MouseLeftButtonUp({ param($s, $e); if ($e.ClickCount -ge 2) { Set-OrbMode $false } })
+    $ctrl['BtnOrbMode'].Add_Click({ Set-OrbMode $true })
+    $ctrl['BtnTray'].Add_Click({ $win.Hide() })
+    $ctrl['BtnPin'].Add_Click({ $win.Topmost = -not $win.Topmost; $ctrl['BtnPin'].Content = if ($win.Topmost) { 'PIN' } else { 'FREE' } })
+    $ctrl['BtnChecklist'].Add_Click({
+        if (Test-Path -LiteralPath $ChkPs1) {
+            Start-Process -FilePath $pwshBin -WorkingDirectory $ToolsDir -ArgumentList "-STA -NoProfile -ExecutionPolicy Bypass -File `"$ChkPs1`""
+        }
+    })
+
+    function Append-Log([string]$role, [string]$msg) {
+        $entry = "[$(Get-Date -Format 'HH:mm:ss')] ${role}: $msg"
+        if ([string]::IsNullOrWhiteSpace($ctrl['TxtJarvisReply'].Text)) { $ctrl['TxtJarvisReply'].Text = $entry }
+        else { $ctrl['TxtJarvisReply'].AppendText("`r`n`r`n$entry") }
+        $ctrl['TxtJarvisReply'].ScrollToEnd()
+    }
+
+    $ctrl['BtnCopy'].Add_Click({ if (-not [string]::IsNullOrEmpty($ctrl['TxtJarvisReply'].Text)) { [System.Windows.Clipboard]::SetText($ctrl['TxtJarvisReply'].Text) } })
+    $ctrl['BtnSyncWires'].Add_Click({
+        try { $r = Invoke-RestMethod -Uri "$ApiBase/sync-wires" -Method Post -TimeoutSec 15; Append-Log 'SYNC' $r.summary }
+        catch { Append-Log 'ERR' $_.Exception.Message }
+    })
+    $ctrl['BtnHealToggle'].Add_Click({
+        try { $r = Invoke-RestMethod -Uri "$ApiBase/toggle-heal" -Method Post -TimeoutSec 3; $ctrl['BtnHealToggle'].Content = if ($r.auto_heal) { 'HEAL: ON' } else { 'HEAL: OFF' } } catch {}
+    })
+    $ctrl['BtnApprove'].Add_Click({
+        try { $r = Invoke-RestMethod -Uri "$ApiBase/approve" -Method Post -TimeoutSec 8; Append-Log 'HEAL' $r.result; $ctrl['PanelApproval'].Visibility = 'Collapsed' } catch {}
+    })
+    $ctrl['BtnDismiss'].Add_Click({
+        try { $null = Invoke-RestMethod -Uri "$ApiBase/dismiss" -Method Post -TimeoutSec 3 } catch {}
+        $ctrl['PanelApproval'].Visibility = 'Collapsed'
+    })
+    $ctrl['BtnPort1339'].Add_Click({
+        $running = @(Get-Process -Name 'llama-server' -ErrorAction SilentlyContinue)
+        if ($running.Count -gt 0) {
+            $running | Stop-Process -Force -ErrorAction SilentlyContinue
+            Append-Log '1339' 'Stopped Standalone Vulkan llama-server.'
+        } elseif (Test-Path -LiteralPath $Launcher1339) {
+            Start-Process -FilePath $pwshBin -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$Launcher1339`"" -WindowStyle Minimized
+            Append-Log '1339' 'Launching Standalone Vulkan Qwen3.5-9B on :1339...'
+        } else { Append-Log '1339' "Launcher missing: $Launcher1339" }
+    })
+
+    function Send-Prompt {
+        $p = $ctrl['TxtPrompt'].Text.Trim()
+        if (-not $p) { return }
+        $ctrl['TxtPrompt'].Text = ''
+        Append-Log 'USER' $p
+        $ctrl['BtnAsk'].IsEnabled = $false; $ctrl['BtnAsk'].Content = '...'
+        try {
+            $body = (@{ prompt = $p } | ConvertTo-Json -Compress)
+            $r = Invoke-RestMethod -Uri "$ApiBase/ask" -Method Post -ContentType 'application/json; charset=utf-8' -Body $body -TimeoutSec 130
+            Append-Log 'JARVIS' $r.reply
+        } catch { Append-Log 'ERR' $_.Exception.Message }
+        finally { $ctrl['BtnAsk'].IsEnabled = $true; $ctrl['BtnAsk'].Content = 'ASK' }
+    }
+    $ctrl['BtnAsk'].Add_Click({ Send-Prompt })
+    $ctrl['TxtPrompt'].Add_KeyDown({ param($s, $e); if ($e.Key -eq [System.Windows.Input.Key]::Return) { Send-Prompt } })
+
+    $tray = New-Object System.Windows.Forms.NotifyIcon
+    $tray.Icon = [System.Drawing.SystemIcons]::Shield
+    $tray.Text = 'ShamimStack Jarvis Agent'
+    $tray.Visible = $true
+    $menu = New-Object System.Windows.Forms.ContextMenuStrip
+    $miShow = $menu.Items.Add('Show / Focus HUD')
+    $miOrb  = $menu.Items.Add('Toggle Orb Mode')
+    $miChk  = $menu.Items.Add('Open Master Checklist GUI')
+    $miSync = $menu.Items.Add('Sync All Wires')
+    $miExit = $menu.Items.Add('Exit Jarvis HUD')
+    $miShow.Add_Click({ Set-OrbMode $false; $win.Show(); $win.Activate() })
+    $miOrb.Add_Click({ Set-OrbMode (-not $script:IsOrb); $win.Show() })
+    $miChk.Add_Click({ if (Test-Path -LiteralPath $ChkPs1) { Start-Process -FilePath $pwshBin -WorkingDirectory $ToolsDir -ArgumentList "-STA -NoProfile -ExecutionPolicy Bypass -File `"$ChkPs1`"" } })
+    $miSync.Add_Click({ try { $r = Invoke-RestMethod -Uri "$ApiBase/sync-wires" -Method Post -TimeoutSec 15; Append-Log 'SYNC' $r.summary } catch {} })
+    $miExit.Add_Click({ $tray.Visible = $false; $tray.Dispose(); $win.Close() })
+    $tray.ContextMenuStrip = $menu
+    $tray.Add_DoubleClick({ Set-OrbMode $false; $win.Show(); $win.Activate() })
+    $ctrl['BtnClose'].Add_Click({ $tray.Visible = $false; $tray.Dispose(); $win.Close() })
+
+    $script:PulseTick = $false
+    $bc = [System.Windows.Media.BrushConverter]::new()
+    $timer = New-Object System.Windows.Threading.DispatcherTimer
+    $timer.Interval = [TimeSpan]::FromSeconds(2)
+    $timer.Add_Tick({
+        $script:PulseTick = -not $script:PulseTick
+        $ctrl['TxtHeartPulse'].Text = if ($script:PulseTick) { '[ ♥ ] LIVE' } else { '[ ♡ ] LIVE' }
+        try {
+            $d = Invoke-RestMethod -Uri "$ApiBase/telemetry" -TimeoutSec 2
+            $ctrl['TxtHeartClock'].Text  = [string]$d.ts
+            $ctrl['TxtHeartIo'].Text     = "W:$($d.workers) | IO: $($d.io_mbs) MB/s"
+            $ctrl['TxtCpu'].Text         = "$($d.cpu)%"; $ctrl['BarCpu'].Value = [double]$d.cpu
+            $ctrl['TxtGpu'].Text         = "$($d.gpu)%"; $ctrl['BarGpu'].Value = [double]$d.gpu
+            $ctrl['TxtRam'].Text         = "$($d.ram)%"; $ctrl['BarRam'].Value = [double]$d.ram
+            $ctrl['TxtMl'].Text          = "$($d.ml_health)"; $ctrl['BarMl'].Value = [double]$d.ml_health
+            $ctrl['TxtMlLabel'].Text     = "ML $($d.ml_status)"
+            $ctrl['TxtOrbStat'].Text     = "$($d.cpu)% | $($d.ml_health)"
+            $ctrl['TxtOllamaModel'].Text = "Ollama: $($d.ollama_model) ($($d.ollama_gpu))"
+            $ctrl['TxtPower'].Text       = "$($d.power) | Wi-Fi: $($d.wifi)"
+            $ctrl['TxtGate3001'].Text    = if ($d.gate_3001) { ':3001 UP' } else { ':3001 OFF' }
+            $ctrl['TxtWsl'].Text         = "WSL: $($d.wsl_gb) GB"
+            if ($d.port_1339) { $ctrl['BtnPort1339'].Content = '1339: VULKAN ON'; $ctrl['BtnPort1339'].Background = $bc.ConvertFromString('#7E22CE') }
+            else { $ctrl['BtnPort1339'].Content = '1339: OFF'; $ctrl['BtnPort1339'].Background = $bc.ConvertFromString('#334155') }
+            if ($null -ne $d.fleet) {
+                $ctrl['DotA56'].Fill = $bc.ConvertFromString($(if ($d.fleet.a56.up) { '#22C55E' } else { '#EF4444' }))
+                $ctrl['DotS22'].Fill = $bc.ConvertFromString($(if ($d.fleet.s22u.up) { '#22C55E' } else { '#EF4444' }))
+            }
+            if ($null -ne $d.pending_approval) {
+                $ctrl['TxtApprovalTitle'].Text = [string]$d.pending_approval.title
+                $ctrl['TxtApprovalDesc'].Text  = [string]$d.pending_approval.desc
+                $ctrl['PanelApproval'].Visibility = 'Visible'
+            } else { $ctrl['PanelApproval'].Visibility = 'Collapsed' }
+        } catch { $ctrl['TxtHeartPulse'].Text = '[ ! ] ENGINE' }
+    })
+
+    $win.Add_ContentRendered({
+        try {
+            $res = Invoke-RestMethod -Uri "$ApiBase/history" -TimeoutSec 2
+            $ctrl['TxtJarvisReply'].Text = (@(foreach ($it in @($res.items)) { "[$($it.ts)] $($it.role): $($it.text)" }) -join "`r`n`r`n")
+            $ctrl['TxtJarvisReply'].ScrollToEnd()
+        } catch {}
+        $timer.Start()
+    })
+    $null = $win.ShowDialog()
+} catch {
+    $msg = "[$(Get-Date -Format o)] $($_.Exception.Message)`r`n$($_.ScriptStackTrace)"
+    [System.IO.File]::AppendAllText($CrashLog, $msg + "`r`n", [System.Text.UTF8Encoding]::new($false))
+    [System.Windows.Forms.MessageBox]::Show($msg, 'ShamimStack Jarvis HUD Error') | Out-Null
+}
