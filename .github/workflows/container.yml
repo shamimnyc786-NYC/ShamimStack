@@ -1,0 +1,29 @@
+name: Container validation
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  compose-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Provide empty local-only env file for Compose validation
+        run: |
+          mkdir -p freellmapi
+          touch freellmapi/.env
+
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
+
+      - name: Build telemetry image
+        run: docker compose build telemetry

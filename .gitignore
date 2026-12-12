@@ -1,0 +1,22 @@
+# Local secrets and environment configuration
+.env
+**/.env
+
+# Runtime state, logs, and databases
+*.db
+*.sqlite
+*.sqlite3
+*.jsonl
+*.pkl
+
+# Python environments and generated files
+.venv/
+__pycache__/
+*.py[cod]
+
+# Local editor settings
+.vscode/
+
+# Local machine-specific tooling/config
+freellmapi/
+mcp/__pycache__/

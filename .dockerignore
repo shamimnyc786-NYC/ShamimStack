@@ -1,0 +1,17 @@
+.git
+.gitignore
+.venv/
+__pycache__/
+*.py[cod]
+*.pkl
+*.db
+*.sqlite*
+*.jsonl
+.env
+**/.env
+freellmapi/
+mcp/
+.vscode/
+*.ps1
+*.xaml
+*.vbs

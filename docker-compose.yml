@@ -1,0 +1,66 @@
+services:
+  telemetry:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: shamim-telemetry
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:8772:8771"
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8771"
+      SHAMIMSTACK_DATA_DIR: /data
+      OLLAMA_URL: http://host.docker.internal:11434
+      FREELLMAPI_URL: http://freellmapi:3001
+    volumes:
+      - telemetry-data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 512M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  freellmapi:
+    image: ghcr.io/tashfeenahmed/freellmapi@sha256:98bfe870c08b266a4494206738f872ea2662b3efd5331a42c8ebf56835e27c1c
+    container_name: shamim-freellmapi
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3001:3001"
+    env_file:
+      - ./freellmapi/.env
+    volumes:
+      - freellmapi-data:/app/server/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 512M
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  telemetry-data:
+  freellmapi-data:
