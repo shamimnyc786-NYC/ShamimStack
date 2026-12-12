@@ -20,6 +20,9 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4.4.1
 
+      - name: Check Python syntax
+        run: python -m compileall -q hud_engine.py local_delegate.py
+
       - name: Provide empty local-only env file for Compose validation
         run: |
           mkdir -p freellmapi
@@ -30,6 +33,23 @@ jobs:
 
       - name: Build telemetry image
         run: docker compose build telemetry
+
+      - name: Start telemetry and verify health endpoint
+        run: |
+          docker compose up --detach --no-deps telemetry
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:8772/health; then
+              echo
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs telemetry
+          exit 1
+
+      - name: Stop Compose services
+        if: always()
+        run: docker compose down --volumes --remove-orphans
 
       - name: Scan telemetry image for vulnerabilities
         uses: aquasecurity/trivy-action@v0.36.0
