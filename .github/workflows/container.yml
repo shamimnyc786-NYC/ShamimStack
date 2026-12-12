@@ -3,6 +3,9 @@ name: Container validation
 on:
   push:
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 8 * * 1"
 
 permissions:
   contents: read
