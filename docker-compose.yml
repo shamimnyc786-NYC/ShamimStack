@@ -20,7 +20,7 @@ services:
       PORT: "8771"
       SHAMIMSTACK_DATA_DIR: /data
       LLAMA_URL: http://host.docker.internal:1339
-      SHAMIMSTACK_API_TOKEN: "${SHAMIMSTACK_API_TOKEN:-}"
+      SHAMIMSTACK_API_TOKEN: "${SHAMIMSTACK_CONTAINER_API_TOKEN:-${SHAMIMSTACK_API_TOKEN:-}}"
       OLLAMA_URL: http://host.docker.internal:11434
       FREELLMAPI_URL: http://freellmapi:3001
     volumes:
@@ -60,7 +60,7 @@ services:
     logging:
       driver: json-file
       options:
-        max-size: "10m"
+        max-size: "50m"
         max-file: "3"
 
 volumes:

@@ -1,12 +1,39 @@
 import json
+import os
 import socket
 import urllib.request
 import urllib.error
+import time
 from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
 mcp = MCPServer("shamimstack")
+_CAP_CACHE = Path(os.getenv("SHAMIMSTACK_DATA_DIR") or Path.home() / ".shamimstack") / "capability_cache.json"
+_CAP_TTL = 300
+
+
+@mcp.tool()
+def capability_snapshot() -> str:
+    """Return cached local capability health, refreshing it at most every five minutes."""
+    now = time.time()
+    try:
+        cached = json.loads(_CAP_CACHE.read_text(encoding="utf-8"))
+        if now - float(cached.get("ts", 0)) < _CAP_TTL:
+            return json.dumps(cached, ensure_ascii=False)
+    except (OSError, ValueError, TypeError):
+        pass
+    data = {"ts": now, "ttl_s": _CAP_TTL, "capabilities": {
+        "jarvis_8771": _tcp("127.0.0.1", 8771),
+        "vulkan_1339": _tcp("127.0.0.1", 1339),
+        "freellm_3001": _tcp("127.0.0.1", 3001),
+        "ollama_11434": _tcp("127.0.0.1", 11434),
+    }}
+    _CAP_CACHE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = _CAP_CACHE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(_CAP_CACHE)
+    return json.dumps(data, ensure_ascii=False)
 
 
 def _tcp(host: str, port: int, timeout: float = 0.5) -> bool:

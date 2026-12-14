@@ -20,3 +20,15 @@ __pycache__/
 # Local machine-specific tooling/config
 freellmapi/
 mcp/__pycache__/
+*.bak
+*.bak*
+logs/
+.env.*
+*.pem
+*.key
+*.keystore
+*.jks
+*cred*.xml
+*token*.json
+adbkey*
+ml_persistent_state.json

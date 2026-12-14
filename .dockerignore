@@ -15,3 +15,5 @@ mcp/
 *.ps1
 *.xaml
 *.vbs
+*.bak
+ml_persistent_state.json
