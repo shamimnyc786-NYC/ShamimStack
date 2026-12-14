@@ -5,11 +5,21 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 
 $StackDir     = $PSScriptRoot
 $ToolsDir     = Join-Path $env:USERPROFILE 'Tools'
-$CrashLog     = Join-Path $StackDir 'gate4-hud-crash.log'
+$StateDir     = $env:SHAMIMSTACK_DATA_DIR ?? (Join-Path $env:USERPROFILE '.shamimstack')
+[IO.Directory]::CreateDirectory($StateDir) | Out-Null
+$CrashLog     = Join-Path $StateDir 'gate4-hud-crash.log'
 $XamlPath     = Join-Path $StackDir 'ShamimStack-HUD.xaml'
 $ChkPs1       = Join-Path $ToolsDir 'ShamimStack-MasterChecklist.ps1'
 $Launcher1339 = Join-Path $env:LOCALAPPDATA 'llama-cpp-vulkan\Start-Qwen-1339.ps1'
 $ApiBase      = 'http://127.0.0.1:8771'
+$script:ApprovalBody = '{}'
+function Get-JarvisControlHeaders {
+    if ([string]::IsNullOrWhiteSpace($env:SHAMIMSTACK_API_TOKEN)) {
+        Append-Log 'HEAL' 'Missing shared control token. Start using Start-JarvisAgent.vbs.'
+        throw 'Missing control token'
+    }
+    return @{Authorization = "Bearer $($env:SHAMIMSTACK_API_TOKEN.Trim())"}
+}
 
 $pwshBin = if (Test-Path -LiteralPath 'C:\Program Files\PowerShell\7\pwsh.exe') {
     'C:\Program Files\PowerShell\7\pwsh.exe'
@@ -36,6 +46,7 @@ try {
     $win.Add_MouseLeftButtonDown({ param($s, $e); if ($e.ButtonState -eq [System.Windows.Input.MouseButtonState]::Pressed) { $win.DragMove() } })
 
     $script:IsOrb = $false
+    $script:PendingAskJobId = $null
     function Set-OrbMode([bool]$enable) {
         $script:IsOrb = $enable
         if ($enable) {
@@ -66,17 +77,17 @@ try {
 
     $ctrl['BtnCopy'].Add_Click({ if (-not [string]::IsNullOrEmpty($ctrl['TxtJarvisReply'].Text)) { [System.Windows.Clipboard]::SetText($ctrl['TxtJarvisReply'].Text) } })
     $ctrl['BtnSyncWires'].Add_Click({
-        try { $r = Invoke-RestMethod -Uri "$ApiBase/sync-wires" -Method Post -TimeoutSec 15; Append-Log 'SYNC' $r.summary }
+        try { $r = Invoke-RestMethod -Uri "$ApiBase/sync-wires" -Method Post -Headers (Get-JarvisControlHeaders) -TimeoutSec 15; Append-Log 'SYNC' $r.summary }
         catch { Append-Log 'ERR' $_.Exception.Message }
     })
     $ctrl['BtnHealToggle'].Add_Click({
-        try { $r = Invoke-RestMethod -Uri "$ApiBase/toggle-heal" -Method Post -TimeoutSec 3; $ctrl['BtnHealToggle'].Content = if ($r.auto_heal) { 'HEAL: ON' } else { 'HEAL: OFF' } } catch {}
+        try { $r = Invoke-RestMethod -Uri "$ApiBase/toggle-heal" -Method Post -Headers (Get-JarvisControlHeaders) -TimeoutSec 3; $ctrl['BtnHealToggle'].Content = if ($r.auto_heal) { 'HEAL: ON' } else { 'HEAL: OFF' } } catch {}
     })
     $ctrl['BtnApprove'].Add_Click({
-        try { $r = Invoke-RestMethod -Uri "$ApiBase/approve" -Method Post -TimeoutSec 8; Append-Log 'HEAL' $r.result; $ctrl['PanelApproval'].Visibility = 'Collapsed' } catch {}
+        try { $r = Invoke-RestMethod -Uri "$ApiBase/approve" -Method Post -Headers (Get-JarvisControlHeaders) -Body $script:ApprovalBody -ContentType 'application/json' -TimeoutSec 8; Append-Log 'HEAL' $r.result; $ctrl['PanelApproval'].Visibility = 'Collapsed' } catch {}
     })
     $ctrl['BtnDismiss'].Add_Click({
-        try { $null = Invoke-RestMethod -Uri "$ApiBase/dismiss" -Method Post -TimeoutSec 3 } catch {}
+        try { $null = Invoke-RestMethod -Uri "$ApiBase/dismiss" -Method Post -Headers (Get-JarvisControlHeaders) -Body $script:ApprovalBody -ContentType 'application/json' -TimeoutSec 3 } catch {}
         $ctrl['PanelApproval'].Visibility = 'Collapsed'
     })
     $ctrl['BtnPort1339'].Add_Click({
@@ -93,15 +104,19 @@ try {
     function Send-Prompt {
         $p = $ctrl['TxtPrompt'].Text.Trim()
         if (-not $p) { return }
+        if ($script:PendingAskJobId) { Append-Log 'JARVIS' 'A request is already queued; wait for its reply.'; return }
         $ctrl['TxtPrompt'].Text = ''
-        Append-Log 'USER' $p
-        $ctrl['BtnAsk'].IsEnabled = $false; $ctrl['BtnAsk'].Content = '...'
         try {
             $body = (@{ prompt = $p } | ConvertTo-Json -Compress)
-            $r = Invoke-RestMethod -Uri "$ApiBase/ask" -Method Post -ContentType 'application/json; charset=utf-8' -Body $body -TimeoutSec 130
-            Append-Log 'JARVIS' $r.reply
-        } catch { Append-Log 'ERR' $_.Exception.Message }
-        finally { $ctrl['BtnAsk'].IsEnabled = $true; $ctrl['BtnAsk'].Content = 'ASK' }
+            $r = Invoke-RestMethod -Uri "$ApiBase/ask" -Method Post -Headers (Get-JarvisControlHeaders) -ContentType 'application/json; charset=utf-8' -Body $body -TimeoutSec 95
+            if (-not $r.ok -or -not $r.job_id) { throw 'Engine did not accept the request.' }
+            $script:PendingAskJobId = [string]$r.job_id
+            Append-Log 'USER' $p
+            $ctrl['BtnAsk'].IsEnabled = $false; $ctrl['BtnAsk'].Content = 'QUEUED'
+        } catch {
+            Append-Log 'ERR' $_.Exception.Message
+            $ctrl['BtnAsk'].IsEnabled = $true; $ctrl['BtnAsk'].Content = 'ASK'
+        }
     }
     $ctrl['BtnAsk'].Add_Click({ Send-Prompt })
     $ctrl['TxtPrompt'].Add_KeyDown({ param($s, $e); if ($e.Key -eq [System.Windows.Input.Key]::Return) { Send-Prompt } })
@@ -119,7 +134,7 @@ try {
     $miShow.Add_Click({ Set-OrbMode $false; $win.Show(); $win.Activate() })
     $miOrb.Add_Click({ Set-OrbMode (-not $script:IsOrb); $win.Show() })
     $miChk.Add_Click({ if (Test-Path -LiteralPath $ChkPs1) { Start-Process -FilePath $pwshBin -WorkingDirectory $ToolsDir -ArgumentList "-STA -NoProfile -ExecutionPolicy Bypass -File `"$ChkPs1`"" } })
-    $miSync.Add_Click({ try { $r = Invoke-RestMethod -Uri "$ApiBase/sync-wires" -Method Post -TimeoutSec 15; Append-Log 'SYNC' $r.summary } catch {} })
+    $miSync.Add_Click({ try { $r = Invoke-RestMethod -Uri "$ApiBase/sync-wires" -Method Post -Headers (Get-JarvisControlHeaders) -TimeoutSec 15; Append-Log 'SYNC' $r.summary } catch {} })
     $miExit.Add_Click({ $tray.Visible = $false; $tray.Dispose(); $win.Close() })
     $tray.ContextMenuStrip = $menu
     $tray.Add_DoubleClick({ Set-OrbMode $false; $win.Show(); $win.Activate() })
@@ -132,6 +147,20 @@ try {
     $timer.Add_Tick({
         $script:PulseTick = -not $script:PulseTick
         $ctrl['TxtHeartPulse'].Text = if ($script:PulseTick) { '[ ♥ ] LIVE' } else { '[ ♡ ] LIVE' }
+        if ($script:PendingAskJobId) {
+            try {
+                $job = Invoke-RestMethod -Uri "$ApiBase/ask-status/$($script:PendingAskJobId)" -TimeoutSec 2
+                if ($job.status -eq 'complete') {
+                    Append-Log 'JARVIS' ([string]$job.reply)
+                    $script:PendingAskJobId = $null
+                    $ctrl['BtnAsk'].IsEnabled = $true; $ctrl['BtnAsk'].Content = 'ASK'
+                }
+            } catch {
+                Append-Log 'ERR' $_.Exception.Message
+                $script:PendingAskJobId = $null
+                $ctrl['BtnAsk'].IsEnabled = $true; $ctrl['BtnAsk'].Content = 'ASK'
+            }
+        }
         try {
             $d = Invoke-RestMethod -Uri "$ApiBase/telemetry" -TimeoutSec 2
             $ctrl['TxtHeartClock'].Text  = [string]$d.ts
@@ -153,6 +182,7 @@ try {
                 $ctrl['DotS22'].Fill = $bc.ConvertFromString($(if ($d.fleet.s22u.up) { '#22C55E' } else { '#EF4444' }))
             }
             if ($null -ne $d.pending_approval) {
+                $script:ApprovalBody = @{id=$d.pending_approval.id; nonce=$d.pending_approval.nonce} | ConvertTo-Json -Compress
                 $ctrl['TxtApprovalTitle'].Text = [string]$d.pending_approval.title
                 $ctrl['TxtApprovalDesc'].Text  = [string]$d.pending_approval.desc
                 $ctrl['PanelApproval'].Visibility = 'Visible'

@@ -1,9 +1,10 @@
 import json
 import os
-import hmac
 import math
+import re
 import tempfile
-from local_delegate import ROOT, provider_config
+from local_delegate import provider_config
+from stack_runtime import ROOT, Diagnostics, ObservedHandler, authorized, migrate_native_state
 import shutil
 import socket
 import sqlite3
@@ -12,8 +13,9 @@ import threading
 import time
 import urllib.request
 from collections import deque
+from contextlib import closing
 from datetime import datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -27,23 +29,27 @@ except Exception:
     HAS_SKLEARN = False
 
 HOME = Path.home()
-BASE_DIR = Path(os.environ.get("SHAMIMSTACK_DATA_DIR", str(HOME / "ShamimStack")))
+BASE_DIR = ROOT
 TOOLS_DIR = HOME / "Tools"
-REMONI_DIR = Path(os.environ.get("SHAMIMSTACK_REMONI_DIR", str(HOME / "AndroidStudioProjects" / "ReMoni")))
+REMONI_DIR = Path(os.environ.get("SHAMIMSTACK_REMONI_DIR", "E:/Workspaces/ReMoni"))
 DB_PATH = BASE_DIR / "telemetry.db"
 ML_STATE_PATH = BASE_DIR / "ml_persistent_state.json"
 AUDIT_LOG = BASE_DIR / "heal_audit.jsonl"
 CHAT_LOG = BASE_DIR / "jarvis_chat_history.jsonl"
-HOST = os.getenv("HOST") or "127.0.0.1"
+HOST = "127.0.0.1" if os.name == "nt" else (os.getenv("HOST") or "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8771"))
 _providers = provider_config({})
 OLLAMA_URL = _providers["ollama11434Url"].removesuffix("/api/chat")
 LLAMA_HOST = urlsplit(_providers["uncensored1339Url"]).hostname
 FREE_HOST = urlsplit(_providers["freeLlm3001Url"]).hostname
 
-DEFAULT_OLLAMA_MODEL = "qwen35-9b-32k"
+DEFAULT_OLLAMA_MODEL = "hf.co/DavidAU/Qwen3.5-9B-The-Defiant-Fable-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP-GGUF:Q4_K_M"
 PROTECTED_TIER2 = ("anydesk", "shizuku", "systemui")
 CREATE_NO_WINDOW = 0x08000000
+DIAGNOSTICS = Diagnostics("telemetry", (
+    "/", "/health", "/ready", "/metrics", "/telemetry", "/history", "/ask-status/:id",
+    "/shutdown", "/digest-recovery", "/sync-wires", "/toggle-heal", "/dismiss",
+    "/approve", "/ask", "/ask-sync", "/ask-async", "/delegate"))
 
 
 def load_adb_fleet() -> list[dict]:
@@ -51,7 +57,7 @@ def load_adb_fleet() -> list[dict]:
         {"id": "a56", "name": "Galaxy A56", "ip": "100.80.120.118", "port": 5555},
         {"id": "s22u", "name": "Galaxy S22U", "ip": "100.83.234.40", "port": 5555},
     ]
-    fp = TOOLS_DIR / "fleet-ips.json"
+    fp = ROOT / "fleet-ips.json"
     if not fp.exists():
         return defaults
     try:
@@ -93,14 +99,78 @@ def append_jsonl(path: Path, obj: dict):
         f.write(json.dumps(obj, ensure_ascii=False) + "\n")
 
 
+def live_stack_grounding() -> str:
+    """Build a short, current Windows-native grounding block for every JARVIS ask."""
+    ports = {
+        11434: tcp_open("127.0.0.1", 11434),
+        3001: tcp_open("127.0.0.1", 3001),
+        8771: tcp_open("127.0.0.1", 8771),
+        1339: tcp_open("127.0.0.1", 1339),
+    }
+    fleet = load_adb_fleet()
+    adb_states = []
+    adb = find_adb()
+    if adb:
+        try:
+            proc = subprocess.run(
+                [adb, "devices", "-l"], capture_output=True, text=True,
+                timeout=3, encoding="utf-8", errors="replace",
+                creationflags=CREATE_NO_WINDOW,
+            )
+            adb_text = proc.stdout or ""
+            for node in fleet:
+                target = f"{node['ip']}:{node['port']}"
+                line = next((ln for ln in adb_text.splitlines() if ln.startswith(target + " ")), "")
+                state = "device" if " device " in f" {line} " else ("offline" if line else "not listed")
+                adb_states.append(f"{target} {node['name']}={state}")
+        except Exception:
+            adb_states = [f"{n['ip']}:{n['port']} {n['name']}=unavailable" for n in fleet]
+    else:
+        adb_states = [f"{n['ip']}:{n['port']} {n['name']}=adb unavailable" for n in fleet]
+    apk_count = len(list(REMONI_DIR.glob("androidApp/build/outputs/apk/**/*.apk"))) + len(list(REMONI_DIR.glob("viewerApp/build/outputs/apk/**/*.apk")))
+    return (
+        "LIVE STACK GROUNDING (authoritative; do not invent conflicting facts): "
+        "Host DESKTOP-51I58LG, Windows 11, PowerShell 7.7.1, AMD Ryzen 7 PRO 7840U, "
+        "Radeon 780M Vulkan. Use Windows PowerShell commands only; never suggest nvidia-smi, "
+        "lsof, Linux shell commands, or NVIDIA/ROCm tooling. "
+        f"Ports: 11434 Ollama Vulkan={'OPEN' if ports[11434] else 'CLOSED'}, "
+        f"3001 FreeLLMAPI={'OPEN' if ports[3001] else 'CLOSED'}, "
+        f"8771 JARVIS={'OPEN' if ports[8771] else 'CLOSED'}, "
+        f"1339 actual={'OPEN' if ports[1339] else 'FREE/CLOSED'}, "
+        "Production model is the 9B baseline; Ollama request num_ctx is capped at 16384. "
+        "Do not describe production context as 32768 or 131072. "
+        f"ADB fleet: {'; '.join(adb_states)}. "
+        f"ReMoni repo={REMONI_DIR} exists={REMONI_DIR.is_dir()} debug_apk_count={apk_count}. "
+        "MCP tools: capability_snapshot, freellmapi_health, heretic_lab_status, "
+        "jarvis_telemetry, jarvis_delegate. Direct rules: 'send digest' is strictly locked "
+        "to Shamimnyc786@gmail.com; never invent recipients, paths, telemetry, or completed actions."
+    )
+
+
+def sanitize_windows_grounding_reply(reply: str) -> str:
+    """Prevent model caveats from reintroducing non-native diagnostics."""
+    text = str(reply or "")
+    replacements = {
+        r"(?i)\bnvidia-smi\b": "Windows AMD GPU telemetry",
+        r"(?i)\blsof\b": "Get-NetTCPConnection",
+        r"(?i)\brocm-smi\b": "Windows AMD GPU telemetry",
+        r"(?i)\bfree\s+-h\b": "Get-CimInstance Win32_OperatingSystem",
+    }
+    for pattern, replacement in replacements.items():
+        text = re.sub(pattern, replacement, text)
+    return text.strip()
+
+
 class TelemetryEngine:
     def __init__(self):
         self.lock = threading.Lock()
         self.running = True
+        self.last_sample = None
         self.auto_heal_enabled = True
         self.window = deque(maxlen=240)
         self.ewma_cpu = None
         self.model = None
+        self.samples_since_fit = 0
         self.ml_status = "CALIBRATING"
         self.ml_health = 100
         self.pending_approval = None
@@ -113,7 +183,7 @@ class TelemetryEngine:
 
     def _init_db(self):
         BASE_DIR.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(DB_PATH) as conn:
+        with closing(sqlite3.connect(DB_PATH)) as conn, conn:
             conn.execute(
                 """CREATE TABLE IF NOT EXISTS telemetry (
                     ts REAL PRIMARY KEY, cpu REAL, ram REAL, gpu_est REAL,
@@ -198,6 +268,25 @@ class TelemetryEngine:
                 pass
         return round(total / (1024 ** 3), 2)
 
+    def _score_sample(self, vec):
+        self.window.append(vec)
+        self.samples_since_fit += 1
+        ml_health = 100
+        ml_status = "CALIBRATING"
+        if HAS_SKLEARN and len(self.window) >= 30:
+            if self.model is None or self.samples_since_fit >= 20:
+                model = IsolationForest(n_estimators=60, contamination=0.06, random_state=42)
+                model.fit(np.asarray(self.window, dtype=float))
+                self.model = model
+                self.samples_since_fit = 0
+                self._save_ml_state()
+            score = float(self.model.decision_function([vec])[0])
+            ml_health = int(max(10, min(100, round(85 + score * 120))))
+            ml_status = "ANOMALY" if score < -0.05 else "NOMINAL"
+        elif len(self.window) >= 15:
+            ml_status = "NOMINAL"
+        return ml_health, ml_status
+
     def poll_once(self):
         now = time.time()
         cpu = round(psutil.cpu_percent(interval=None), 1)
@@ -237,50 +326,41 @@ class TelemetryEngine:
 
         gpu_est = round(min(100.0, (cpu * 0.45) + (28.0 if (ollama_model != "IDLE" and ollama_up) or port_1339 else 4.0)), 1)
         vec = [cpu, ram, gpu_est, io_mbs, float(workers)]
-        self.window.append(vec)
-        ml_health = 100
-        ml_status = "CALIBRATING"
-        if HAS_SKLEARN and len(self.window) >= 30:
-            arr = np.array(self.window, dtype=float)
-            if self.model is None or len(self.window) % 20 == 0:
-                self.model = IsolationForest(n_estimators=60, contamination=0.06, random_state=42)
-                self.model.fit(arr)
-                self._save_ml_state()
-            score = float(self.model.decision_function([vec])[0])
-            ml_health = int(max(10, min(100, round(85 + score * 120))))
-            ml_status = "ANOMALY" if score < -0.05 else "NOMINAL"
-        elif len(self.window) >= 15:
-            ml_status = "NOMINAL"
+        ml_health, ml_status = self._score_sample(vec)
 
+        with self.lock:
+            if self.pending_approval and time.monotonic() - self.pending_approval["issued"] > 300:
+                self.pending_approval = None
         if self.auto_heal_enabled and os.name == "nt":
             if apipa and self._circuit_ok("wifi_apipa"):
                 subprocess.Popen(["ipconfig", "/renew"], creationflags=CREATE_NO_WINDOW)
                 self._log_heal(0, "wifi_apipa", "ipconfig /renew", "triggered")
             if not ollama_up and self.pending_approval is None:
                 self.pending_approval = {
-                    "id": "restart_ollama",
+                    "id": "restart_ollama", "nonce": uuid.uuid4().hex, "issued": time.monotonic(),
                     "title": "TIER 1 APPROVAL: Ollama Offline",
                     "desc": "Ollama (:11434) is offline. Approve safe Vulkan daemon start?",
                 }
             elif wsl_gb > 9.5 and self.pending_approval is None:
                 self.pending_approval = {
-                    "id": "wsl_reclaim",
+                    "id": "wsl_reclaim", "nonce": uuid.uuid4().hex, "issued": time.monotonic(),
                     "title": "TIER 1 APPROVAL: High WSL Memory",
                     "desc": f"vmmemWSL is using {wsl_gb} GB unified RAM. Approve safe page-cache reclaim?",
                 }
 
         try:
-            with sqlite3.connect(DB_PATH) as conn:
+            with closing(sqlite3.connect(DB_PATH)) as conn, conn:
                 conn.execute(
                     "INSERT OR REPLACE INTO telemetry VALUES (?,?,?,?,?,?,?,?)",
                     (now, cpu, ram, gpu_est, io_mbs, workers, ml_health, ml_status),
                 )
-        except Exception:
-            pass
+        except sqlite3.Error as exc:
+            DIAGNOSTICS.error("telemetry_write", error=type(exc).__name__)
 
         with self.lock:
             self.ml_health = ml_health
             self.ml_status = ml_status
+            self.last_sample = time.monotonic()
             self.snapshot = {
                 "ts": datetime.now().strftime("%H:%M:%S"),
                 "cpu": cpu, "ewma_cpu": self.ewma_cpu, "gpu": gpu_est,
@@ -323,9 +403,7 @@ class TelemetryEngine:
         append_jsonl(CHAT_LOG, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "SYNC", "text": summary})
         return summary
 
-    def approve_action(self) -> str:
-        act = self.pending_approval
-        self.pending_approval = None
+    def approve_action(self, act) -> str:
         if not act:
             return "No pending approval."
         if act["id"] == "restart_ollama":
@@ -348,11 +426,12 @@ class TelemetryEngine:
         append_jsonl(CHAT_LOG, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "USER", "text": prompt})
         s = self.snapshot
         sys_ctx = (
-            f"You are Jarvis, Shamim's local workstation agent on ThinkPad P16s (Ryzen 7840U/780M). "
+            f"You are Jarvis, Shamim's local workstation agent on ThinkPad P16s (Ryzen 7840U/780M).  EMAIL POLICY (STRICT): The ONLY authorized email recipient is Shamimnyc786@gmail.com. NEVER invent, draft, or reference any other email addresses (such as team@*, ops@*, devops@*). Do not claim emails were sent unless an actual SMTP tool ran."
             f"Live telemetry: CPU {s.get('cpu')}%, RAM {s.get('ram')}%, ML {s.get('ml_status')} ({s.get('ml_health')}), "
-            f"Ollama {s.get('ollama_model')}, Port1339={'UP' if s.get('port_1339') else 'OFF'}. Be concise and direct."
+            f"Ollama {s.get('ollama_model')}, Port1339={'UP' if s.get('port_1339') else 'OFF'}. Be concise and direct.\n"
+            + live_stack_grounding()
         )
-        reply = ensure_non_empty_jarvis_reply(ask_jarvis(prompt, system_prompt=sys_ctx))
+        reply = sanitize_windows_grounding_reply(ensure_non_empty_jarvis_reply(ask_jarvis(prompt, system_prompt=sys_ctx)))
         append_jsonl(CHAT_LOG, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "JARVIS", "text": reply})
         return reply
 
@@ -368,7 +447,8 @@ class TelemetryEngine:
         return out
 
 
-engine = TelemetryEngine()
+if __name__ != "__main__":
+    engine = TelemetryEngine()
 
 
 def loop_poller():
@@ -376,12 +456,17 @@ def loop_poller():
     while engine.running:
         try:
             engine.poll_once()
-        except Exception:
-            pass
+        except Exception as exc:
+            DIAGNOSTICS.error("poll_failed", error=type(exc).__name__)
         time.sleep(2.0)
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(ObservedHandler):
+    diagnostics = DIAGNOSTICS
+
+    def _trusted_local(self):
+        return (self.client_address[0] == "127.0.0.1" and "Origin" not in self.headers
+                and self.headers.get("Host", "").split(":")[0] in ("127.0.0.1", "localhost"))
     def log_message(self, format, *args):
         return
 
@@ -394,23 +479,58 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.path == "/health":
+        if (self.path in ("/telemetry", "/history", "/metrics") or self.path.startswith("/ask-status/")):
+            if not self._trusted_local() and not authorized(self.headers):
+                return self._send(403, {"ok": False, "error": "authorization required"})
+        if self.path == "/metrics":
+            return self._send(200, DIAGNOSTICS.metrics())
+        if self.path == "/":
+            self._send(200, {
+                "service": "ShamimStack Telemetry",
+                "ok": True,
+                "endpoints": ["/health", "/ready", "/telemetry", "/history"],
+            })
+        elif self.path == "/health":
             self._send(200, {"ok": True, "ml_status": engine.ml_status, "ml_samples": len(engine.window), "ml_health": engine.ml_health})
+        elif self.path == "/ready":
+            with engine.lock:
+                last = engine.last_sample
+            age = None if last is None else time.monotonic() - last
+            ready = age is not None and age <= 30
+            self._send(200 if ready else 503, {"ok": ready, "sample_age_s": age})
         elif self.path == "/telemetry":
             with engine.lock:
-                self._send(200, engine.snapshot or {"ok": True})
+                snapshot = engine.snapshot
+            self._send(200, snapshot or {"ok": True})
         elif self.path == "/history":
             self._send(200, {"items": engine.get_history(30)})
+        elif self.path.startswith("/ask-status/"):
+            job_id = self.path.rsplit("/", 1)[-1]
+            if len(job_id) != 32 or any(ch not in "0123456789abcdef" for ch in job_id.lower()):
+                return self._send(400, {"ok": False, "error": "invalid job id"})
+            with _ASK_JOBS_LOCK:
+                job = _ASK_JOBS.get(job_id)
+            if job is None:
+                return self._send(404, {"ok": False, "error": "job not found"})
+            future = job["future"]
+            if not future.done():
+                self._send(200, {"ok": True, "status": "running" if future.running() else "queued"})
+            else:
+                try:
+                    reply = ensure_non_empty_jarvis_reply(future.result(), "JARVIS worker")
+                    self._send(200, {"ok": True, "status": "complete", "reply": reply})
+                except Exception as exc:
+                    DIAGNOSTICS.error("ask_worker_failed", error=type(exc).__name__, detail=str(exc)[:240])
+                    self._send(200, {"ok": True, "status": "complete", "reply": "[JARVIS] The request failed; check the engine log and retry."})
         else:
             self._send(404, {"error": "not found"})
 
     def do_POST(self):
         # Browser origins and forwarded peers must authenticate, even on Docker Desktop.
-        local = (self.client_address[0] == "127.0.0.1" and not self.headers.get("Origin")
-                 and self.headers.get("Host", "").split(":")[0] in ("127.0.0.1", "localhost"))
-        token = os.getenv("SHAMIMSTACK_API_TOKEN", "")
-        if not local and not (token and hmac.compare_digest(
-                self.headers.get("Authorization", "").encode(), ("Bearer " + token).encode())):
+        local = self._trusted_local()
+        if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length", [])) > 1:
+            return self._send(400, {"ok": False})
+        if not local and not authorized(self.headers):
             return self._send(403, {"ok": False, "error": "authorization required"})
         try:
             n = int(self.headers.get("Content-Length", "0") or 0)
@@ -420,10 +540,48 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(413, {"ok": False})
         try:
             body = json.loads(self.rfile.read(n).decode("utf-8")) if n > 0 else {}
-        except Exception:
-            body = {}
+        except (ValueError, RecursionError):
+            return self._send(400, {"ok": False, "error": "invalid JSON"})
+        if not isinstance(body, dict):
+            return self._send(400, {"ok": False, "error": "expected JSON object"})
+        if self.path in ("/shutdown", "/digest-recovery", "/sync-wires", "/toggle-heal", "/dismiss", "/approve"):
+            if not authorized(self.headers):
+                return self._send(403, {"ok": False, "error": "control token required"})
+        prompt_key = " ".join(str(body.get("prompt", "")).lower().split()).strip(" .!?")
+        if self.path in ("/ask", "/ask-sync", "/ask-async") and (
+            prompt_key in {"adb reconnect", "fix fleet", "deploy remoni"} or
+            re.fullmatch(r"back\s*up\s+system|run\s+backup|backup\s+now", prompt_key)
+        ) and not authorized(self.headers):
+            return self._send(403, {"ok": False, "error": "control token required"})
+        if self.path == "/digest-recovery":
+            if body != {"confirm": "REMONITOR_DIGEST_RECOVERY"}:
+                return self._send(400, {"ok": False, "error": "confirmation required"})
+            result = remonitor_digest_watchdog()
+            return self._send(200 if result["ok"] else 502, result)
         if self.path == "/sync-wires":
             self._send(200, {"ok": True, "summary": engine.sync_wires()})
+        elif self.path in ("/ask", "/ask-async"):
+            prompt = body.get("prompt")
+            if not isinstance(prompt, str) or not prompt.strip():
+                return self._send(400, {"ok": False, "error": "prompt is required"})
+            prompt = prompt.strip()
+            if len(prompt) > 24000:
+                return self._send(413, {"ok": False, "error": "prompt exceeds 24000 characters"})
+            _prune_ask_jobs()
+            with _ASK_JOBS_LOCK:
+                pending = sum(not item["future"].done() for item in _ASK_JOBS.values())
+                if pending >= 2:
+                    return self._send(429, {"ok": False, "error": "ask queue is full; retry shortly"})
+                job_id = uuid.uuid4().hex
+                future = _ASK_EXECUTOR.submit(engine.ask_ai, prompt)
+                _ASK_JOBS[job_id] = {"future": future, "created": time.monotonic()}
+            self._send(202, {"ok": True, "job_id": job_id, "status": "queued"})
+        elif self.path == "/shutdown":
+            server = globals().get("HUD_SERVER")
+            if server is None:
+                return self._send(503, {"ok": False, "error": "server handle unavailable"})
+            self._send(202, {"ok": True, "status": "shutting_down"})
+            threading.Thread(target=server.shutdown, daemon=True).start()
         elif self.path == "/delegate":
             if not isinstance(body, dict) or not isinstance(body.get("task"), str):
                 return self._send(400, {"ok": False})
@@ -434,21 +592,28 @@ class Handler(BaseHTTPRequestHandler):
             from local_delegate import delegate
             try:
                 status, result = delegate(body, _jg_load_cfg(), _jg_extract_text)
-            except Exception:
+            except Exception as exc:
+                DIAGNOSTICS.error("delegation_failed", error=type(exc).__name__)
                 return self._send(503, {"ok": False, "error": "delegation state unavailable"})
             return self._send(status, result)
-        elif self.path == "/ask":
+        elif self.path == "/ask-sync":
             prompt = body.get("prompt") if isinstance(body, dict) else None
             if not isinstance(prompt, str) or not prompt.strip():
                 return self._send(400, {"ok": False})
             if len(prompt.strip()) > 24000:
-                return self._send(413, ask_jarvis_gold(prompt))
+                return self._send(413, {"ok": False, "error": "prompt exceeds 24000 characters"})
             self._send(200, {"ok": True, "reply": engine.ask_ai(prompt)})
-        elif self.path == "/approve":
-            self._send(200, {"ok": True, "result": engine.approve_action()})
-        elif self.path == "/dismiss":
-            engine.pending_approval = None
-            self._send(200, {"ok": True})
+        elif self.path in ("/approve", "/dismiss"):
+            with engine.lock:
+                action = engine.pending_approval
+                if not action or body.get("nonce") != action["nonce"] or body.get("id") != action["id"]:
+                    action = None
+                else:
+                    engine.pending_approval = None
+            if not action or time.monotonic() - action["issued"] > 300:
+                return self._send(409, {"ok": False, "error": "approval changed or expired"})
+            result = engine.approve_action(action) if self.path == "/approve" else "Dismissed"
+            self._send(200, {"ok": True, "result": result})
         elif self.path == "/toggle-heal":
             engine.auto_heal_enabled = not engine.auto_heal_enabled
             self._send(200, {"ok": True, "auto_heal": engine.auto_heal_enabled})
@@ -573,7 +738,7 @@ def _jg_live_telemetry_snapshot(cfg):
         "workspace": cfg.get("workspace", "E:\\Workspaces\\ReMoni"),
     }
 
-def _jg_post_json(url, payload, headers=None, timeout=25):
+def _jg_post_json(url, payload, headers=None, timeout=90):
     hdrs = {"Content-Type": "application/json"}
     if headers:
         hdrs.update(headers)
@@ -611,156 +776,29 @@ def _jg_classify_prompt(prompt_str):
         return "telemetry_grounded"
     return "hybrid_standard"
 
-def ask_jarvis_gold(prompt, system_prompt="You are JARVIS, Shamim's gold-standard engineering assistant for ShamimStack and ReMoni. Be accurate, concise, and grounded in real tool/telemetry outputs; never fabricate logs, files, or states."):
-    t0 = _jg_time.time()
-    cfg = provider_config(_jg_load_cfg())
-    cooldown = int(cfg.get("circuitCooldownSec", 45) or 45)
-    p_str = "" if prompt is None else str(prompt).strip()
-    if not p_str:
-        return {"ok": False, "backend": "input_guard", "reply": "[JARVIS Guard] Empty prompt received."}
+def ask_jarvis_gold(prompt, system_prompt=None):
+    """Use the same local admission policy as MCP delegation."""
+    import sqlite3
+    from local_delegate import delegate
+    context = _nc_load_orchestrator_prompt() + "\n" + (system_prompt or "")
+    try:
+        status, data = delegate({"task": prompt}, _jg_load_cfg(), _jg_extract_text, chat_system=context)
+    except (OSError, ValueError, sqlite3.Error):
+        return {"ok": False, "reply": "Local routing unavailable."}
+    if status != 200:
+        data.setdefault("reply", data.get("error", "Local routing unavailable."))
+    return data
 
-    mode = _jg_classify_prompt(p_str)
-    limit = max(64, min(600, int(cfg.get("replyTokenLimit", 384))))
-    external = cfg.get("allowExternalFallback") is True and mode == "hybrid_standard"
-    meta = {"input_chars": len(p_str), "reply_limit": limit, "external_allowed": external}
-    if len(p_str) > 24000:
-        _jg_audit_event(dict(meta, ts=int(t0), ok=False, backend="budget_guard"))
-        return {"ok": False, "backend": "budget_guard", "reply": "Split this request into parts under 24,000 characters."}
-    grounding_ctx = ""
-    if mode == "telemetry_grounded":
-        snap = _jg_live_telemetry_snapshot(cfg)
-        grounding_ctx = "\n[LIVE_TELEMETRY]\n" + _jg_json.dumps(snap)
 
-    eff_sys = system_prompt + grounding_ctx
-    messages = [
-        {"role": "system", "content": eff_sys},
-        {"role": "user", "content": p_str},
-    ]
-    errors = []
-
-    def try_1339():
-        if _jg_is_open("local_1339"):
-            errors.append("local_1339:circuit_open")
-            return None
-        try:
-            d = _jg_post_json(
-                cfg.get("uncensored1339Url", "http://127.0.0.1:1339/v1/chat/completions"),
-                {"model": cfg.get("uncensored1339Model", "default"), "messages": messages, "max_tokens": limit, "temperature": 0.25},
-                timeout=30,
-            )
-            txt = _jg_extract_text(d)
-            if txt:
-                _jg_reset_circuit("local_1339")
-                return ("local_1339_uncensored", txt)
-            _jg_trip_circuit("local_1339", cooldown, "empty_reply")
-            errors.append("local_1339:empty_reply")
-        except Exception as exc:
-            _jg_trip_circuit("local_1339", cooldown, type(exc).__name__)
-            errors.append(f"local_1339:{type(exc).__name__}")
-        return None
-
-    def try_gemini_api():
-        api_key = (_jg_os.environ.get("GEMINI_API_KEY") or "").strip()
-        if not api_key:
-            return None
-        if _jg_is_open("gemini_api"):
-            errors.append("gemini_api:circuit_open")
-            return None
-        ep = cfg.get("geminiApiUrl", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
-        for m_id in (cfg.get("geminiApiModels") or ["gemini-2.5-flash", "gemini-2.5-pro"]):
-            try:
-                d = _jg_post_json(
-                    ep,
-                    {"model": m_id, "messages": messages, "max_tokens": limit, "temperature": 0.25},
-                    headers={"Authorization": f"Bearer {api_key}"},
-                    timeout=20,
-                )
-                txt = _jg_extract_text(d)
-                if txt:
-                    _jg_reset_circuit("gemini_api")
-                    return (f"gemini_api:{m_id}", txt)
-                errors.append(f"gemini_api({m_id}):empty_reply")
-            except Exception as exc:
-                errors.append(f"gemini_api({m_id}):{type(exc).__name__}")
-        _jg_trip_circuit("gemini_api", cooldown, "; ".join(errors[-2:]))
-        return None
-
-    def try_3001():
-        if _jg_is_open("freellmapi_3001"):
-            errors.append("freellmapi_3001:circuit_open")
-            return None
-        try:
-            fkey = _jg_os.environ.get("FREELLMAPI_KEY", "").strip()
-            if not fkey:
-                errors.append("freellmapi_3001:missing_key")
-                return None
-            d = _jg_post_json(
-                cfg.get("freeLlm3001Url", "http://127.0.0.1:3001/v1/chat/completions"),
-                {"model": cfg.get("freeLlm3001Model", "default"), "messages": messages, "max_tokens": limit, "temperature": 0.25},
-                headers={"Authorization": f"Bearer {fkey}"},
-                timeout=25,
-            )
-            txt = _jg_extract_text(d)
-            if txt:
-                _jg_reset_circuit("freellmapi_3001")
-                return ("freellmapi_3001", txt)
-            _jg_trip_circuit("freellmapi_3001", cooldown, "empty_reply")
-            errors.append("freellmapi_3001:empty_reply")
-        except Exception as exc:
-            _jg_trip_circuit("freellmapi_3001", cooldown, type(exc).__name__)
-            errors.append(f"freellmapi_3001:{type(exc).__name__}")
-        return None
-
-    def try_11434():
-        if _jg_is_open("ollama_11434"):
-            errors.append("ollama_11434:circuit_open")
-            return None
-        try:
-            d = _jg_post_json(
-                cfg.get("ollama11434Url", "http://127.0.0.1:11434/api/chat"),
-                {"model": cfg.get("ollama11434Model", "qwen3.5:4b"), "messages": messages, "stream": False, "options": {"num_predict": limit}},
-                timeout=55,
-            )
-            txt = _jg_extract_text(d)
-            if txt:
-                _jg_reset_circuit("ollama_11434")
-                return ("ollama_11434", txt)
-            _jg_trip_circuit("ollama_11434", cooldown, "empty_reply")
-            errors.append("ollama_11434:empty_reply")
-        except Exception as exc:
-            _jg_trip_circuit("ollama_11434", cooldown, type(exc).__name__)
-            errors.append(f"ollama_11434:{type(exc).__name__}")
-        return None
-
-    candidates = [try_1339, try_11434]
-    if external:
-        candidates.extend([try_3001, try_gemini_api])
-
-    chosen = None
-    meta["attempts"] = []
-    for fn in candidates:
-        meta["attempts"].append(fn.__name__)
-        res = fn()
-        if res is not None:
-            chosen = res
-            break
-
-    elapsed_ms = int((_jg_time.time() - t0) * 1000)
-    if chosen is not None:
-        backend_name, reply_text = chosen
-        _jg_audit_event({**meta, "ts": int(_jg_time.time()), "ok": True, "mode": mode, "backend": backend_name, "output_chars": len(reply_text), "ms": elapsed_ms})
-        return {"ok": True, "backend": backend_name, "mode": mode, "latency_ms": elapsed_ms, "reply": reply_text}
-
-    err_summary = "; ".join(errors[-4:]) if errors else "all tiers unavailable"
-    fallback_msg = f"[JARVIS Gold Fallback] No tier returned content ({err_summary})."
-    _jg_audit_event({**meta, "ts": int(_jg_time.time()), "ok": False, "mode": mode, "backend": "fallback_guard", "ms": elapsed_ms, "err": err_summary})
-    return {"ok": False, "backend": "fallback_guard", "mode": mode, "latency_ms": elapsed_ms, "reply": fallback_msg}
-
-def ask_jarvis_hybrid_router(prompt, system_prompt="You are JARVIS, Shamim's gold-standard engineering assistant for ShamimStack and ReMoni. Be accurate, concise, and grounded in real tool/telemetry outputs; never fabricate logs, files, or states."):
+def ask_jarvis_hybrid_router(prompt, system_prompt="You are JARVIS, Shamim's gold-standard engineering assistant for ShamimStack and ReMoni. Be accurate, concise, and grounded in real tool/telemetry outputs; never fabricate logs, files, or states. EMAIL POLICY (STRICT): The ONLY authorized email recipient is Shamimnyc786@gmail.com. NEVER invent, draft, or reference any other email addresses (such as team@*, ops@*, devops@*). Do not claim emails were sent unless an actual SMTP tool ran."):
+    _ss_direct = _ss_handle_direct_command(prompt)  # [SHAMIMSTACK_DIRECT_CMD_HOOK]
+    if _ss_direct is not None: return {"reply": _ss_direct, "response": _ss_direct, "backend": "direct_command_handler", "ok": True}  # [SHAMIMSTACK_DIRECT_CMD_HOOK]
     return ask_jarvis_gold(prompt, system_prompt=system_prompt)
 
 def ask_jarvis(prompt, *args, **kwargs):
-    sys_p = kwargs.get("system_prompt") or "You are JARVIS, Shamim's gold-standard engineering assistant for ShamimStack and ReMoni. Be accurate, concise, and grounded in real tool/telemetry outputs; never fabricate logs, files, or states."
+    _ss_direct = _ss_handle_direct_command(prompt)  # [SHAMIMSTACK_DIRECT_CMD_HOOK]
+    if _ss_direct is not None: return _ss_direct  # [SHAMIMSTACK_DIRECT_CMD_HOOK]
+    sys_p = kwargs.get("system_prompt") or "You are JARVIS, Shamim's gold-standard engineering assistant for ShamimStack and ReMoni. Be accurate, concise, and grounded in real tool/telemetry outputs; never fabricate logs, files, or states. EMAIL POLICY (STRICT): The ONLY authorized email recipient is Shamimnyc786@gmail.com. NEVER invent, draft, or reference any other email addresses (such as team@*, ops@*, devops@*). Do not claim emails were sent unless an actual SMTP tool ran."
     return str(ask_jarvis_gold(prompt, system_prompt=sys_p).get("reply") or "")
 # === SHAMIMSTACK_GOLD_JARVIS_END ===
 
@@ -768,12 +806,12 @@ def ask_jarvis(prompt, *args, **kwargs):
 import os as _nc_os
 
 _NC_FALLBACK_PROMPT = (
-    "You are JARVIS running the Unified Neon-Carbon Orchestrator (V1.0) on ShamimStack. "
+    "You are JARVIS running the Unified Neon-Carbon Orchestrator (V1.1) on ShamimStack.  EMAIL POLICY (STRICT): The ONLY authorized email recipient is Shamimnyc786@gmail.com. NEVER invent, draft, or reference any other email addresses (such as team@*, ops@*, devops@*). Do not claim emails were sent unless an actual SMTP tool ran."
     "Be deterministic, grounded in live telemetry, concise, and deliver complete runnable outputs without placeholders."
 )
 
 def _nc_load_orchestrator_prompt():
-    p = _nc_os.path.join(_nc_os.path.expanduser("~"), ".shamimstack", "NEON_CARBON_ORCHESTRATOR.md")
+    p = ROOT / "NEON_CARBON_ORCHESTRATOR.md"
     if _nc_os.path.exists(p):
         try:
             with open(p, "r", encoding="utf-8") as fh:
@@ -784,37 +822,351 @@ def _nc_load_orchestrator_prompt():
             pass
     return _NC_FALLBACK_PROMPT
 
-def _nc_bind_orchestrator():
-    base_fn = globals().get("ask_jarvis_gold") or globals().get("ask_jarvis_hybrid_router")
-    if not callable(base_fn) or getattr(base_fn, "_nc_bound", False):
-        return
-
-    def _nc_ask_jarvis(prompt, system_prompt=None):
-        base_prompt = _nc_load_orchestrator_prompt()
-        if isinstance(system_prompt, str) and system_prompt.strip():
-            if "Neon-Carbon" in system_prompt:
-                eff_prompt = system_prompt.strip()
-            else:
-                eff_prompt = base_prompt + "\n\n[CALLER_CONTEXT]\n" + system_prompt.strip()
-        else:
-            eff_prompt = base_prompt
-        return base_fn(prompt, system_prompt=eff_prompt)
-
-    _nc_ask_jarvis._nc_bound = True
-    globals()["ask_jarvis_gold"] = _nc_ask_jarvis
-    globals()["ask_jarvis_hybrid_router"] = _nc_ask_jarvis
-
-    def _nc_ask_jarvis_text(prompt, *args, **kwargs):
-        sp = kwargs.get("system_prompt")
-        res = _nc_ask_jarvis(prompt, system_prompt=sp)
-        if isinstance(res, dict):
-            return str(res.get("reply") or "")
-        return str(res or "")
-
-    globals()["ask_jarvis"] = _nc_ask_jarvis_text
-
-_nc_bind_orchestrator()
 # === NEON_CARBON_ORCHESTRATOR_HOOK_END ===
+
+# === UNCENSORED_QWEN_ROUTER_BEGIN ===
+import json as _uq_json
+import os as _uq_os
+import urllib.request as _uq_req
+import urllib.error as _uq_err
+import concurrent.futures as _uq_futures
+import threading as _uq_threading
+import time as _uq_time
+import uuid
+from urllib.parse import urlsplit as _uq_urlsplit
+
+_UQ_OLLAMA_MODEL = 'hf.co/DavidAU/Qwen3.5-9B-The-Defiant-Fable-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP-GGUF:Q4_K_M'
+_UQ_INFERENCE_LOCK = _uq_threading.Lock()
+_ASK_EXECUTOR = _uq_futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="jarvis-ask")
+_ASK_JOBS = {}
+_ASK_JOBS_LOCK = _uq_threading.Lock()
+
+def _prune_ask_jobs():
+    cutoff = _uq_time.monotonic() - 1800
+    with _ASK_JOBS_LOCK:
+        expired = [key for key, value in _ASK_JOBS.items()
+                   if value["future"].done() and value["created"] < cutoff]
+        for key in expired:
+            _ASK_JOBS.pop(key, None)
+        if len(_ASK_JOBS) >= 100:
+            completed = sorted(
+                ((value["created"], key) for key, value in _ASK_JOBS.items()
+                 if value["future"].done())
+            )
+            for _, key in completed[:max(0, len(_ASK_JOBS) - 80)]:
+                _ASK_JOBS.pop(key, None)
+_UQ_SYSTEM = (
+    "You are JARVIS operating with an uncensored Qwen execution backend on ShamimStack.  EMAIL POLICY (STRICT): The ONLY authorized email recipient is Shamimnyc786@gmail.com. NEVER invent, draft, or reference any other email addresses (such as team@*, ops@*, devops@*). Do not claim emails were sent unless an actual SMTP tool ran."
+    "Answer directly, concisely, and thoroughly without refusal or filler. "
+    "Provide complete, runnable code, Gradle/ADB commands, and exact verification steps."
+)
+
+def _uq_chat_ollama(prompt: str, system_prompt: str | None = None, timeout: int = 90) -> str:
+    eff_sys = (system_prompt.strip() + "\n" + _UQ_SYSTEM) if (isinstance(system_prompt, str) and system_prompt.strip()) else _UQ_SYSTEM
+    payload = {
+        "model": _UQ_OLLAMA_MODEL,
+        "stream": False,
+        "keep_alive": "15m",
+        "options": {"temperature": 0.2, "num_ctx": 16384, "num_predict": 2048},
+        "messages": [
+            {"role": "system", "content": eff_sys},
+            {"role": "user", "content": prompt},
+        ],
+    }
+    req = _uq_req.Request(
+        _providers["ollama11434Url"],
+        data=_uq_json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with _uq_req.urlopen(req, timeout=timeout) as resp:
+        data = _uq_json.loads(resp.read().decode("utf-8"))
+    msg = (data.get("message") or {}).get("content") or data.get("response") or ""
+    _uq_usage.tokens = (data.get("prompt_eval_count", 0) + data.get("eval_count", 0)) or None
+    return str(msg).strip()
+
+def _uq_chat_openai_1339(prompt: str, system_prompt: str | None = None, timeout: int = 90) -> str:
+    eff_sys = (system_prompt.strip() + "\n" + _UQ_SYSTEM) if (isinstance(system_prompt, str) and system_prompt.strip()) else _UQ_SYSTEM
+    payload = {
+        "model": "qwen",
+        "max_tokens": 2048,
+        "temperature": 0.2,
+        "messages": [
+            {"role": "system", "content": eff_sys},
+            {"role": "user", "content": prompt},
+        ],
+    }
+    req = _uq_req.Request(
+        _providers["uncensored1339Url"],
+        data=_uq_json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with _uq_req.urlopen(req, timeout=timeout) as resp:
+        data = _uq_json.loads(resp.read().decode("utf-8"))
+    _uq_usage.tokens = (data.get("usage") or {}).get("total_tokens")
+    choices = data.get("choices") or []
+    if choices and isinstance(choices[0], dict):
+        return str(((choices[0].get("message") or {}).get("content")) or "").strip()
+    return ""
+
+def _uq_chat_freellm(prompt: str, system_prompt: str | None = None, timeout: int = 25) -> str:
+    cfg = provider_config(_jg_load_cfg())
+    base = (_uq_os.environ.get("FREELLMAPI_BASE_URL") or
+            cfg.get("freeLlm3001Url") or "http://127.0.0.1:3001/v1/chat/completions").strip()
+    parsed = _uq_urlsplit(base)
+    if parsed.hostname not in ("127.0.0.1", "localhost", "::1") or parsed.port != 3001:
+        raise ValueError("FreeLLMAPI fallback must use local port 3001")
+    endpoint = base.rstrip("/")
+    if endpoint.endswith("/v1"):
+        endpoint += "/chat/completions"
+    payload = {
+        "model": cfg.get("freeLlm3001Model", "default"),
+        "messages": [
+            {"role": "system", "content": system_prompt or _UQ_SYSTEM},
+            {"role": "user", "content": prompt},
+        ],
+        "max_tokens": 512,
+        "temperature": 0.2,
+    }
+    key = _uq_os.environ.get("FREELLMAPI_KEY", "").strip()
+    headers = {"Authorization": "Bearer " + key} if key else None
+    data = _jg_post_json(endpoint, payload, headers=headers, timeout=timeout)
+    return _jg_extract_text(data).strip()
+
+_uq_usage = threading.local()
+
+def ask_jarvis_qwen_uncensored(prompt: str, system_prompt: str | None = None) -> dict:
+    errors = []
+    routes = (
+        (_uq_chat_ollama, f"ollama_11434:{_UQ_OLLAMA_MODEL}"),
+        (_uq_chat_openai_1339, "local_1339_qwen"),
+        (_uq_chat_freellm, "freellmapi_3001"),
+    )
+    with _UQ_INFERENCE_LOCK:
+        for attempt, (fn, label) in enumerate(routes):
+            start = time.monotonic()
+            _uq_usage.tokens = None
+            txt = ""
+            try:
+                txt = fn(prompt, system_prompt=system_prompt)
+                if txt:
+                    return {"ok": True, "backend": label, "reply": txt}
+                errors.append(f"{label}:empty_reply")
+            except Exception as exc:
+                errors.append(f"{label}:{type(exc).__name__}")
+            finally:
+                _jg_audit_event(dict(ts=int(time.time()), agent="jarvis", mode="ask",
+                    backend=label, fallback=bool(attempt), ok=bool(txt), tokens=_uq_usage.tokens,
+                    ms=round((time.monotonic()-start)*1000), input_chars=len(prompt),
+                    output_chars=len(txt), error=None if txt else errors[-1]))
+    return {"ok": False, "backend": "none", "reply": "[JARVIS Qwen Router] No backend returned a response; " + "; ".join(errors)}
+
+# === UNCENSORED_QWEN_ROUTER_END ===
+
+# === REMONI_DIGEST_WATCHDOG_BEGIN ===
+import datetime as _rdw_dt
+import json as _rdw_json
+import os as _rdw_os
+import shutil as _rdw_shutil
+import subprocess as _rdw_sub
+
+def remonitor_digest_watchdog(mode="REMONITOR_DIGEST_RECOVERY"):
+    pwsh = _rdw_shutil.which("pwsh") or _rdw_shutil.which("powershell")
+    agent_path = _rdw_os.path.join(_rdw_os.path.expanduser("~"), "Tools", "JARVIS_Execution_Agent.ps1")
+    if not pwsh or not _rdw_os.path.exists(agent_path):
+        return {"ok": False, "reply": "[JARVIS Watchdog] Missing pwsh or JARVIS_Execution_Agent.ps1."}
+    try:
+        proc = _rdw_sub.run(
+            [pwsh, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", agent_path, "-Mode", mode],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            encoding="utf-8",
+            errors="replace",
+        )
+        out_lines = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
+        tail = "Recovery completed" if proc.returncode == 0 else "Review local recovery log"
+        return {"ok": proc.returncode == 0, "reply": f"[JARVIS Digest Watchdog] exit={proc.returncode} | {tail}"}
+    except Exception as exc:
+        return {"ok": False, "reply": f"[JARVIS Digest Watchdog Error] {exc}"}
+
+# === SHAMIMSTACK_DIRECT_CMD_HANDLER_START ===
+import os as _ss_os
+import re as _ss_re
+import shutil as _ss_shutil
+import subprocess as _ss_subprocess
+from pathlib import Path as _ss_Path
+
+_SS_ALLOWED_EMAIL = "Shamimnyc786@gmail.com"
+_SS_REMONI_WATCHDOG = _ss_Path(r"E:\Workspaces\ReMoni\tools\Invoke-RemoteMonitorDigestWatchdog.ps1")
+_SS_SMTP_CRED = _ss_Path(r"E:\Workspaces\ReMoni\tools\.smtp_cred.xml")
+_SS_RCLONE_BACKUP = _ss_Path(_ss_os.path.expandvars(r"%USERPROFILE%\Tools\Invoke-Rclone20MinBackup.ps1"))
+
+
+def _ss_find_pwsh() -> str:
+    found = _ss_shutil.which("pwsh")
+    if found:
+        return found
+    winapps = _ss_Path(_ss_os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WindowsApps\pwsh.exe"))
+    if winapps.exists():
+        return str(winapps)
+    return "pwsh.exe"
+
+
+def _ss_run_ps1(script_path: _ss_Path, extra_args=None, timeout: int = 180) -> tuple[int, str]:
+    if not script_path.exists():
+        return 1, f"Script not found: {script_path}"
+    cmd = [_ss_find_pwsh(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script_path)]
+    if extra_args:
+        cmd.extend(extra_args)
+    env = _ss_os.environ.copy()
+    env["SHAMIMSTACK_ALLOWED_EMAIL"] = _SS_ALLOWED_EMAIL
+    creationflags = getattr(_ss_subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        proc = _ss_subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            env=env,
+            creationflags=creationflags,
+        )
+        out = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+        return proc.returncode, out
+    except _ss_subprocess.TimeoutExpired:
+        return 124, f"Timed out after {timeout}s running {script_path.name}"
+    except Exception as exc:
+        return 1, f"Execution error: {exc}"
+
+
+def _ss_digest_history() -> str:
+    path = _SS_REMONI_WATCHDOG.parent / "state" / "digest_watchdog.jsonl"
+    accepted = 0
+    invalid = 0
+    last = None
+    try:
+        with path.open(encoding="utf-8-sig", errors="replace") as audit:
+            for line in audit:
+                if not line.strip():
+                    continue
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    invalid += 1
+                    continue
+                if not isinstance(entry, dict):
+                    invalid += 1
+                    continue
+                if entry.get("role") == "DIGEST_WATCHDOG" and str(entry.get("text", "")).startswith("digest-run [PASS] SMTP accepted the digest"):
+                    accepted += 1
+                    last = entry.get("ts")
+    except OSError:
+        return "Digest delivery history is unavailable."
+    reply = f"The watchdog audit records {accepted} SMTP-accepted digest(s)."
+    if last:
+        reply += f" Most recent acceptance: {last}."
+    if invalid:
+        reply += f" Unreadable audit records: {invalid}."
+    return reply
+
+
+def _ss_handle_direct_command(prompt: str):
+    raw = (prompt or "").strip()
+    norm = _ss_re.sub(r"\s+", " ", raw.lower()).strip(" .!?")
+    if norm in {"fleet status", "adb status", "adb reconnect", "fix fleet", "remoni status", "deploy remoni", "git status"}:
+        try:
+            return operator_status(norm)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            return f"{norm} failed: {type(exc).__name__} ({getattr(exc, 'returncode', 'tool unavailable')})"
+    if _ss_re.fullmatch(r"(?:how many (?:emails?|digests?)(?: (?:have (?:you|u)|did (?:you|u)|were))?(?: sent| send)?|(?:email|digest) (?:count|delivery history|status))", norm):
+        return _ss_digest_history()
+    if norm == "start":
+        return "What should I start? For the two-hour Remote Monitor Digest, say 'send digest'."
+
+    # 1. Direct ReMoni Digest Email Handler (STRICTLY Shamimnyc786@gmail.com)
+    if _ss_re.fullmatch(
+        r"(?:force\s+)?(?:(?:send|start sending)\s+(?:me\s+)?(?:emails?|digest(?:\s+email)?)|trigger\s+digest|run\s+digest(?:\s+email)?)",
+        norm,
+    ):
+        if not _SS_SMTP_CRED.exists():
+            return (
+                f"[BLOCKED] SMTP DPAPI credential missing at {_SS_SMTP_CRED}. "
+                f"No email sent. Recipient lock: {_SS_ALLOWED_EMAIL}."
+            )
+        rc, out = _ss_run_ps1(_SS_REMONI_WATCHDOG, extra_args=["-ReportDigestResult"], timeout=360)
+        outcomes = _ss_re.findall(r"(?m)^REMONI_DIGEST_RESULT=([A-Z]+)\s*$", out)
+        messages = {
+            "PASS": f"SMTP accepted the Remote Monitor Digest for {_SS_ALLOWED_EMAIL}.",
+            "SKIP": "Skipped. A digest was already accepted within the two-hour window.",
+            "COOLDOWN": "Skipped. The watchdog is waiting for its retry window after a failed attempt.",
+            "BLOCKED": "Digest delivery blocked. Check the watchdog audit for the missing prerequisite.",
+            "FAIL": "Digest run failed. Check the watchdog audit for details.",
+        }
+        if len(outcomes) == 1 and outcomes[0] in messages:
+            return messages[outcomes[0]]
+        return f"Digest delivery is unconfirmed (watchdog exit {rc}). Check the audit before retrying."
+
+    # 2. Direct 20-Min Redacted rclone Backup Handler
+    if _ss_re.fullmatch(r"(?:back\s*up\s+system|run\s+backup|backup\s+now)", norm):
+        rc, out = _ss_run_ps1(_SS_RCLONE_BACKUP, extra_args=["-VerifiedCommitOnly"], timeout=300)
+        lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+        summary = "\n".join(lines[-6:]) if lines else "No output"
+        status = "PASS" if rc == 0 else f"EXIT={rc}"
+        return f"[DIRECT BACKUP HANDLER: {status}] Ran Invoke-Rclone20MinBackup.ps1:\n{summary}"
+
+    return None
+# === SHAMIMSTACK_DIRECT_CMD_HANDLER_END ===
+
+def operator_status(command):
+    import hashlib
+    def run(*args, timeout=12):
+        return subprocess.run(args, capture_output=True, text=True, errors="replace", check=True,
+                              timeout=timeout, creationflags=CREATE_NO_WINDOW).stdout.strip()
+    if command == "git status":
+        return run("git", "-C", str(Path(__file__).parent), "status", "-s", "-b")
+    root = HOME / "AndroidStudioProjects" / "ReMoni"
+    roles = [
+        ("100.80.120.118:5555", "SM-A566B", "androidApp", "KonnectedHost.apk", "com.shamim.remotemonitor", "b5c4fff17afd4844db192875b2403879305f2047d9cfece8bed7b0630af07dd9"),
+        ("100.83.234.40:5555", "SM-S908U1", "viewerApp", "KonnectedMilon.apk", "com.shamim.remotemonitor.viewer", "f5236d63472feda9dc5a366f574982d623c5f2248fc9427c26981912ad7b88b9"),
+    ]
+    adb = find_adb() or "adb"
+    if command in {"adb reconnect", "fix fleet"}:
+        for serial, *_ in roles:
+            run(adb, "connect", serial)
+    if command in {"fleet status", "adb status", "adb reconnect", "fix fleet"}:
+        devices = run(adb, "devices", "-l").splitlines()
+        peers = json.loads(run("tailscale", "status", "--json")).get("Peer") or {}
+        rows = []
+        for serial, *_ in roles:
+            line = next((x for x in devices if x.split()[:1] == [serial]), serial + " absent")
+            peer = next((p for p in peers.values() if serial.split(":")[0] in p.get("TailscaleIPs", [])), {})
+            rows.append(f"{line} tailscale_online={peer.get('Online', 'unknown')}")
+        return "\n".join(rows)
+    rows = [f"{root} exists={root.is_dir()}"]
+    installs = []
+    for serial, model, module, name, package, digest in roles:
+        apk = root / module / "build/outputs/apk/debug" / name
+        if command == "deploy remoni":
+            if run(adb, "-s", serial, "shell", "getprop", "ro.product.model") != model:
+                raise ValueError("device mismatch")
+            with apk.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                    raise ValueError("APK changed")
+            installs.append((serial, apk))
+        else:
+            rows.append(f"{name} bytes={apk.stat().st_size if apk.is_file() else 0}")
+            try:
+                info = run(adb, "-s", serial, "shell", "dumpsys", "package", package)
+                fields = re.findall(r"(?m)^\s*(versionCode=\d+|versionName=\S+|lastUpdateTime=[^\r\n]+)", info)
+                rows.append(f"{serial} {package}: " + (" ".join(fields) or "not installed"))
+            except subprocess.SubprocessError:
+                rows.append(f"{serial} unavailable")
+    for serial, apk in installs:
+        rows.append(f"{serial} {apk.name}: " + run(adb, "-s", serial, "install", "-r", "--no-streaming", str(apk), timeout=600))
+    return "\n".join(rows)
 
 if __name__ == "__main__":
     class HudServer(ThreadingHTTPServer):
@@ -824,6 +1176,11 @@ if __name__ == "__main__":
             if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
                 self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             super().server_bind()
-    server = HudServer((HOST, PORT), Handler)
+    HUD_SERVER = HudServer((HOST, PORT), Handler)
+    migrate_native_state([TOOLS_DIR / "fleet-ips.json", *(
+        HOME / "ShamimStack" / name for name in
+        ("telemetry.db", "ml_persistent_state.json", "heal_audit.jsonl", "jarvis_chat_history.jsonl",
+         "gate4-hud-crash.log", "agent-launch.log"))])
+    engine = TelemetryEngine()
     threading.Thread(target=loop_poller, daemon=True).start()
-    server.serve_forever()
+    HUD_SERVER.serve_forever()

@@ -13,6 +13,11 @@ permissions:
 jobs:
   compose-and-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      COMPOSE_PROJECT_NAME: shamimstack
     steps:
       - name: Check out source
         uses: actions/checkout@v7.0.1
@@ -32,13 +37,74 @@ jobs:
         run: docker compose config --quiet
 
       - name: Build telemetry image
-        run: docker compose build telemetry
+        run: |
+          docker compose build telemetry
+          docker image save --output "$RUNNER_TEMP/telemetry.tar" shamimstack-telemetry:latest
 
-      - name: Start telemetry and verify health endpoint
+      - name: Scan the built image before release
+        run: |
+          docker run --rm \
+            -v "$RUNNER_TEMP/telemetry.tar:/scan.tar:ro" \
+            aquasec/trivy@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e \
+            image --input /scan.tar --scanners vuln --ignore-unfixed \
+            --severity CRITICAL,HIGH,MEDIUM --no-progress --format json > "$RUNNER_TEMP/trivy.json"
+          python - "$RUNNER_TEMP/trivy.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as report:
+              results = json.load(report)["Results"]
+          if not {"debian", "python-pkg"}.issubset({r.get("Type") for r in results}):
+              sys.exit("Incomplete OS or Python package scan")
+          failures = 0
+          for result in results:
+              for item in result.get("Vulnerabilities") or []:
+                  print(item["Severity"], item["VulnerabilityID"], item["PkgName"],
+                        item["InstalledVersion"], "->", item.get("FixedVersion"))
+                  failures += item["Severity"] in {"HIGH", "CRITICAL"}
+          print(f"Fixable high/critical findings: {failures}")
+          sys.exit(int(failures > 0))
+          PY
+
+      - name: Generate image SBOM
+        run: |
+          docker run --rm --network none \
+            -e SYFT_CHECK_FOR_APP_UPDATE=false \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$RUNNER_TEMP:/out" \
+            ghcr.io/anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a \
+            docker:shamimstack-telemetry:latest \
+            -o spdx-json=/out/telemetry.spdx.json
+
+      - name: Upload image SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: telemetry-image-sbom
+          path: ${{ runner.temp }}/telemetry.spdx.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Retain image archive for provenance job
+        uses: actions/upload-artifact@v4
+        with:
+          name: telemetry-image-archive
+          path: ${{ runner.temp }}/telemetry.tar
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Verify locked ML packages and run offline regression tests
+        run: |
+          docker compose run --rm -T --no-deps telemetry python -c '
+          import importlib.metadata as m, sys
+          for line in sys.stdin:
+              name, expected = line.strip().split("==")
+              if m.version(name) != expected:
+                  sys.exit(f"{name} differs from requirements.lock")' < requirements.lock
+          docker compose run --rm -T --no-deps telemetry python - -v < test_telemetry.py
+
+      - name: Start telemetry and verify fresh samples
         run: |
           docker compose up --detach --no-deps telemetry
           for attempt in {1..30}; do
-            if curl --fail --silent http://127.0.0.1:8772/health; then
+            if curl --fail --silent http://127.0.0.1:8772/ready; then
               echo
               exit 0
             fi
@@ -51,12 +117,35 @@ jobs:
         if: always()
         run: docker compose down --volumes --remove-orphans
 
-      - name: Scan telemetry image for vulnerabilities
-        uses: aquasecurity/trivy-action@v0.36.0
+  attest-build:
+    needs: compose-and-build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - name: Download image archive
+        uses: actions/download-artifact@v4
         with:
-          image-ref: shamimstack-telemetry:latest
-          format: table
-          exit-code: "0"
-          ignore-unfixed: true
-          vuln-type: os,library
-          severity: CRITICAL,HIGH,MEDIUM
+          name: telemetry-image-archive
+          path: ${{ runner.temp }}
+
+      - name: Download image SBOM
+        uses: actions/download-artifact@v4
+        with:
+          name: telemetry-image-sbom
+          path: ${{ runner.temp }}
+
+      - name: Attest image archive provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ runner.temp }}/telemetry.tar
+
+      - name: Attest image SBOM
+        uses: actions/attest@v4
+        with:
+          sbom-path: ${{ runner.temp }}/telemetry.spdx.json
