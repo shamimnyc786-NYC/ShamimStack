@@ -1,0 +1,65 @@
+name: Docker Builder CI
+
+on:
+  push:
+    branches:
+      - "master"
+      - "main"
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      export_local_artifact:
+        description: "Export local build output as a GitHub Actions artifact"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-image:
+    uses: docker/github-builder/.github/workflows/build.yml@v1
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+    with:
+      output: image
+      push: ${{ github.event_name != 'pull_request' }}
+      context: .
+      file: ./Dockerfile
+      platforms: linux/amd64,linux/arm64
+      cache: true
+      cache-scope: shamimstack-telemetry
+      meta-images: ghcr.io/shamimnyc786-nyc/shamimstack-telemetry
+      meta-tags: |
+        type=ref,event=branch
+        type=ref,event=pr
+        type=semver,pattern={{version}}
+        type=sha
+      set-meta-labels: true
+      build-args: |
+        VERSION=${{ github.sha }}
+    secrets:
+      registry-auths: |
+        - registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+  export-artifact:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.export_local_artifact }}
+    uses: docker/github-builder/.github/workflows/build.yml@v1
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      output: local
+      context: .
+      file: ./Dockerfile
+      artifact-upload: true
+      artifact-name: shamimstack-build-output
+      platforms: linux/amd64,linux/arm64
+      cache: true
+      cache-scope: shamimstack-telemetry
