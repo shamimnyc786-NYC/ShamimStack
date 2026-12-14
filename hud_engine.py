@@ -1,3 +1,5 @@
+# --- 14B Model Wiring ---
+MODEL_14B = "richardyoung/qwen3-14b-ablilerated"
 import json
 import os
 import math
