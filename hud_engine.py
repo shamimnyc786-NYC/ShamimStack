@@ -1155,7 +1155,7 @@ def operator_status(command):
             with apk.open("rb") as stream:
                 if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
                     raise ValueError("APK changed")
-            installs.append((serial, apk))
+            installs.append((serial, apk, package, digest))
         else:
             rows.append(f"{name} bytes={apk.stat().st_size if apk.is_file() else 0}")
             try:
@@ -1164,8 +1164,14 @@ def operator_status(command):
                 rows.append(f"{serial} {package}: " + (" ".join(fields) or "not installed"))
             except subprocess.SubprocessError:
                 rows.append(f"{serial} unavailable")
-    for serial, apk in installs:
-        rows.append(f"{serial} {apk.name}: " + run(adb, "-s", serial, "install", "-r", "--no-streaming", str(apk), timeout=600))
+    for serial, apk, package, digest in installs:
+        rows.append(f"{serial} {apk.name}: " + run(adb, "-s", serial, "install", "-r", "--no-streaming", str(apk), timeout=3600))
+        installed = run(adb, "-s", serial, "shell", "pm", "path", package).removeprefix("package:")
+        if not re.fullmatch(r"/data/app/[\w=~./+-]+/base\.apk", installed):
+            raise ValueError("installed APK path unavailable")
+        if run(adb, "-s", serial, "shell", "sha256sum", installed, timeout=45).split()[0] != digest:
+            raise ValueError("installed APK digest mismatch")
+        rows.append(f"{serial} installed SHA-256 verified")
     return "\n".join(rows)
 
 if __name__ == "__main__":
