@@ -148,4 +148,5 @@ jobs:
       - name: Attest image SBOM
         uses: actions/attest@v4
         with:
+          subject-path: ${{ runner.temp }}/telemetry.tar
           sbom-path: ${{ runner.temp }}/telemetry.spdx.json
