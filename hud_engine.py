@@ -64,16 +64,25 @@ def infrastructure_state() -> dict:
             drives[letter] = round(shutil.disk_usage(f"{letter}:/").free / 1024**3, 1)
         except OSError:
             drives[letter] = None
-    model_dir = Path("D:/MagnitudeModels")
+    mag_link = HOME / ".magnitude/models"
+    model_candidates = [mag_link, Path("D:/.magnitude/models"), Path("D:/MagnitudeModels")]
+    model_dir = next((p.resolve() for p in model_candidates if p.exists()), Path("D:/MagnitudeModels"))
     model_gb = round(sum(p.stat().st_size for p in model_dir.rglob("*") if p.is_file()) / 1024**3, 1) if model_dir.exists() else 0.0
+    docker_root = manifest.get("virtualization", {}).get("docker_data_root")
+    try:
+        dcfg = json.loads((HOME / "AppData/Roaming/Docker/settings-store.json").read_text(encoding="utf-8"))
+        docker_root = dcfg.get("DataFolder") or docker_root
+    except (OSError, ValueError):
+        pass
+    docker_root = docker_root or "E:/HyperV/VHDs"
     return {"manifest": str(MANIFEST_PATH), "wsl_enabled": manifest.get("wsl_enabled"),
             "drive_free_gb": drives, "dev_vhdx": Path("D:/Dev.vhdx").exists(),
-            "magnitude": {"junction": (HOME / ".magnitude/models").is_junction(),
+            "magnitude": {"junction": mag_link.is_junction(), "store_path": str(model_dir),
                           "store_exists": model_dir.exists(), "download_gb": model_gb,
-                          "download_target_gb": 32.6, "reachable": tcp_open("127.0.0.1", 10100),
+                          "download_target_gb": 31.8, "reachable": tcp_open("127.0.0.1", 10100),
                           "loaded_model": magnitude_loaded()},
-            "docker": {"root": manifest.get("virtualization", {}).get("docker_data_root"),
-                       "root_exists": Path("E:/DockerData").exists(), "freellmapi_up": tcp_open("127.0.0.1", 3001)},
+            "docker": {"root": docker_root,
+                       "root_exists": Path(docker_root).exists(), "freellmapi_up": tcp_open("127.0.0.1", 3001)},
             "relay_up": False,
             "fleet": {d["id"]: tcp_open(d["ip"], d["port"], 0.4) for d in load_adb_fleet()},
             "local_backup_dirs": [p for p in manifest.get("cloud_backup", {}).get("prohibited_local_dirs", []) if Path(p).exists()]}
