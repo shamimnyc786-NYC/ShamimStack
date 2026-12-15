@@ -25,7 +25,8 @@ WORKDIR /app
 # Refresh security updates independently of the pinned Python base.
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
-    && rm -rf /var/lib/apt/lists/* \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
     && groupadd --system app \
     && useradd --system --create-home --gid app --home-dir /home/app app \
     && mkdir -p /data \

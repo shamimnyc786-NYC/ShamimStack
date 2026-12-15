@@ -6,6 +6,7 @@ import math
 import re
 import tempfile
 from local_delegate import provider_config
+from local_delegate import magnitude_loaded
 from stack_runtime import ROOT, Diagnostics, ObservedHandler, authorized, migrate_native_state
 import shutil
 import socket
@@ -44,8 +45,35 @@ _providers = provider_config({})
 OLLAMA_URL = _providers["ollama11434Url"].removesuffix("/api/chat")
 LLAMA_HOST = urlsplit(_providers["uncensored1339Url"]).hostname
 FREE_HOST = urlsplit(_providers["freeLlm3001Url"]).hostname
+MAGNITUDE_HOST = urlsplit(_providers["magnitudeUrl"]).hostname
+MANIFEST_PATH = HOME / ".shamimstack" / "infrastructure_manifest.json"
 
-DEFAULT_OLLAMA_MODEL = "hf.co/DavidAU/Qwen3.5-9B-The-Defiant-Fable-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP-GGUF:Q4_K_M"
+
+def infrastructure_state() -> dict:
+    try:
+        manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        manifest = {}
+    drives = {}
+    for letter in ("C", "D", "E"):
+        try:
+            drives[letter] = round(shutil.disk_usage(f"{letter}:/").free / 1024**3, 1)
+        except OSError:
+            drives[letter] = None
+    model_dir = Path("D:/MagnitudeModels")
+    model_gb = round(sum(p.stat().st_size for p in model_dir.rglob("*") if p.is_file()) / 1024**3, 1) if model_dir.exists() else 0.0
+    return {"manifest": str(MANIFEST_PATH), "wsl_enabled": manifest.get("wsl_enabled"),
+            "drive_free_gb": drives, "dev_vhdx": Path("D:/Dev.vhdx").exists(),
+            "magnitude": {"junction": (HOME / ".magnitude/models").is_junction(),
+                          "store_exists": model_dir.exists(), "download_gb": model_gb,
+                          "download_target_gb": 32.6, "reachable": tcp_open("127.0.0.1", 10100),
+                          "loaded_model": magnitude_loaded()},
+            "docker": {"root": manifest.get("virtualization", {}).get("docker_data_root"),
+                       "root_exists": Path("E:/DockerData").exists(), "freellmapi_up": tcp_open("127.0.0.1", 3001)},
+            "relay_up": tcp_open("127.0.0.1", 8773),
+            "fleet": {d["id"]: tcp_open(d["ip"], d["port"], 0.4) for d in load_adb_fleet()},
+            "local_backup_dirs": [p for p in manifest.get("cloud_backup", {}).get("prohibited_local_dirs", []) if Path(p).exists()]}
+
 PROTECTED_TIER2 = ("anydesk", "shizuku", "systemui")
 CREATE_NO_WINDOW = 0x08000000
 DIAGNOSTICS = Diagnostics("telemetry", (
@@ -143,6 +171,7 @@ def live_stack_grounding() -> str:
         "Do not describe production context as 32768 or 131072. "
         f"ADB fleet: {'; '.join(adb_states)}. "
         f"ReMoni repo={REMONI_DIR} exists={REMONI_DIR.is_dir()} debug_apk_count={apk_count}. "
+        f"Infrastructure manifest and live drift: {json.dumps(infrastructure_state(), ensure_ascii=False)}. "
         "MCP tools: capability_snapshot, freellmapi_health, heretic_lab_status, "
         "jarvis_telemetry, jarvis_delegate. Direct rules: 'send digest' is strictly locked "
         "to Shamimnyc786@gmail.com; never invent recipients, paths, telemetry, or completed actions."
@@ -260,16 +289,6 @@ class TelemetryEngine:
             pass
         return False
 
-    def _wsl_mem_gb(self) -> float:
-        total = 0
-        for p in psutil.process_iter(["name", "memory_info"]):
-            try:
-                if (p.info["name"] or "").lower() in ("vmmemwsl", "vmmem"):
-                    total += p.info["memory_info"].rss
-            except Exception:
-                pass
-        return round(total / (1024 ** 3), 2)
-
     def _score_sample(self, vec):
         self.window.append(vec)
         self.samples_since_fit += 1
@@ -306,7 +325,6 @@ class TelemetryEngine:
         self.last_io = cur_io
         self.last_io_ts = now
 
-        wsl_gb = self._wsl_mem_gb()
         try:
             bat = psutil.sensors_battery()
         except (OSError, AttributeError, NotImplementedError):
@@ -316,6 +334,7 @@ class TelemetryEngine:
         ollama_up, ollama_model, ollama_gpu = self._check_ollama()
         gate_3001 = tcp_open(FREE_HOST, 3001, 0.35)
         port_1339 = tcp_open(LLAMA_HOST, 1339, 0.35)
+        magnitude_model = magnitude_loaded()
         apipa = self._check_apipa()
 
         fleet_state = {}
@@ -343,12 +362,6 @@ class TelemetryEngine:
                     "title": "TIER 1 APPROVAL: Ollama Offline",
                     "desc": "Ollama (:11434) is offline. Approve safe Vulkan daemon start?",
                 }
-            elif wsl_gb > 9.5 and self.pending_approval is None:
-                self.pending_approval = {
-                    "id": "wsl_reclaim", "nonce": uuid.uuid4().hex, "issued": time.monotonic(),
-                    "title": "TIER 1 APPROVAL: High WSL Memory",
-                    "desc": f"vmmemWSL is using {wsl_gb} GB unified RAM. Approve safe page-cache reclaim?",
-                }
 
         try:
             with closing(sqlite3.connect(DB_PATH)) as conn, conn:
@@ -367,18 +380,22 @@ class TelemetryEngine:
                 "ts": datetime.now().strftime("%H:%M:%S"),
                 "cpu": cpu, "ewma_cpu": self.ewma_cpu, "gpu": gpu_est,
                 "ram": ram, "ram_used_gb": round(vm.used / (1024 ** 3), 1), "ram_total_gb": round(vm.total / (1024 ** 3), 1),
-                "io_mbs": io_mbs, "workers": workers, "wsl_gb": wsl_gb, "power": power_str,
+                "io_mbs": io_mbs, "workers": workers, "power": power_str,
                 "wifi": "APIPA!" if apipa else "OK",
                 "ollama_up": ollama_up, "ollama_model": ollama_model, "ollama_gpu": ollama_gpu,
                 "gate_3001": gate_3001, "port_1339": port_1339,
+                "magnitude": {"reachable": tcp_open(MAGNITUDE_HOST, 10100, 0.35), "loaded_model": magnitude_model,
+                              "active": bool(magnitude_model)},
                 "fleet": fleet_state, "ml_health": ml_health, "ml_status": ml_status,
                 "ml_samples": len(self.window), "auto_heal": self.auto_heal_enabled,
                 "pending_approval": self.pending_approval,
             }
 
     def sync_wires(self) -> str:
+        infrastructure_state()
         o_up, _, _ = self._check_ollama()
         parts = [
+            f"Magnitude(:10100)={'ACTIVE' if magnitude_loaded() else 'READY/NO_MODEL'}",
             f"Ollama(:11434)={'UP' if o_up else 'DOWN'}",
             f"FreeLLM(:3001)={'UP' if tcp_open(FREE_HOST, 3001, 0.4) else 'DOWN'}",
             f":1339={'ACTIVE' if tcp_open(LLAMA_HOST, 1339, 0.35) else 'FREE'}",
@@ -415,10 +432,6 @@ class TelemetryEngine:
                 self._log_heal(1, "ollama_down", "ollama serve", "approved")
                 return "Started Ollama Vulkan daemon."
             return "ollama.exe not found."
-        if act["id"] == "wsl_reclaim":
-            subprocess.Popen(["wsl", "-e", "sh", "-c", "sync; echo 3 > /proc/sys/vm/drop_caches"], creationflags=CREATE_NO_WINDOW)
-            self._log_heal(1, "wsl_mem", "drop_caches", "approved")
-            return "Triggered WSL2 page-cache reclaim."
         return "Unknown action."
 
     def ask_ai(self, prompt: str) -> str:
@@ -426,6 +439,16 @@ class TelemetryEngine:
         if not prompt:
             return ""
         append_jsonl(CHAT_LOG, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "USER", "text": prompt})
+        if "zero-wsl" in prompt.lower() and ("three-drive" in prompt.lower() or "3-drive" in prompt.lower()):
+            infra = infrastructure_state()
+            reply = ("Zero WSL: C: OS (%.1f GB free), D: user data, AI models and Dev.vhdx (%.1f GB free), "
+                     "E: ReFS workspace, SDK, caches and DockerData (%.1f GB free). Magnitude %.1f/32.6 GB; "
+                     "FreeLLMAPI=%s, relay=%s, A56=%s, S22U=%s; local backup folders=%d." %
+                     (infra["drive_free_gb"]["C"], infra["drive_free_gb"]["D"], infra["drive_free_gb"]["E"],
+                      infra["magnitude"]["download_gb"], infra["docker"]["freellmapi_up"], infra["relay_up"],
+                      infra["fleet"].get("a56"), infra["fleet"].get("s22u"), len(infra["local_backup_dirs"])))
+            append_jsonl(CHAT_LOG, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "JARVIS", "text": reply})
+            return reply
         s = self.snapshot
         sys_ctx = (
             f"You are Jarvis, Shamim's local workstation agent on ThinkPad P16s (Ryzen 7840U/780M).  EMAIL POLICY (STRICT): The ONLY authorized email recipient is Shamimnyc786@gmail.com. NEVER invent, draft, or reference any other email addresses (such as team@*, ops@*, devops@*). Do not claim emails were sent unless an actual SMTP tool ran."
@@ -493,7 +516,11 @@ class Handler(ObservedHandler):
                 "endpoints": ["/health", "/ready", "/telemetry", "/history"],
             })
         elif self.path == "/health":
-            self._send(200, {"ok": True, "ml_status": engine.ml_status, "ml_samples": len(engine.window), "ml_health": engine.ml_health})
+            self._send(200, {"ok": True, "ml_status": engine.ml_status, "ml_samples": len(engine.window), "ml_health": engine.ml_health,
+                             "magnitude": {"loaded_model": magnitude_loaded(), "active": bool(magnitude_loaded())}})
+        elif self.path == "/state":
+            with engine.lock:
+                self._send(200, dict(engine.snapshot or {}, infrastructure=infrastructure_state()))
         elif self.path == "/ready":
             with engine.lock:
                 last = engine.last_sample
@@ -837,7 +864,7 @@ import time as _uq_time
 import uuid
 from urllib.parse import urlsplit as _uq_urlsplit
 
-_UQ_OLLAMA_MODEL = 'hf.co/DavidAU/Qwen3.5-9B-The-Defiant-Fable-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP-GGUF:Q4_K_M'
+_UQ_OLLAMA_MODEL = 'default'
 _UQ_INFERENCE_LOCK = _uq_threading.Lock()
 _ASK_EXECUTOR = _uq_futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="jarvis-ask")
 _ASK_JOBS = {}
@@ -941,8 +968,6 @@ _uq_usage = threading.local()
 def ask_jarvis_qwen_uncensored(prompt: str, system_prompt: str | None = None) -> dict:
     errors = []
     routes = (
-        (_uq_chat_ollama, f"ollama_11434:{_UQ_OLLAMA_MODEL}"),
-        (_uq_chat_openai_1339, "local_1339_qwen"),
         (_uq_chat_freellm, "freellmapi_3001"),
     )
     with _UQ_INFERENCE_LOCK:

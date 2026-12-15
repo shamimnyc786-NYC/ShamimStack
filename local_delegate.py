@@ -1,16 +1,17 @@
 """Read-only local analysis. Store usage and hashes only."""
-import hashlib, http.client, json, os, socket, sqlite3, time, uuid
+import hashlib, http.client, json, os, shutil, socket, sqlite3, subprocess, time, uuid
 from contextlib import closing
 from stack_runtime import ROOT, Diagnostics
 
 from urllib.parse import urlsplit
 
 PROVIDERS = {
+    10100: ("MAGNITUDE_URL", "magnitude", "/inference/v1/chat/completions"),
     1339: ("LLAMA_URL", "uncensored1339", "/v1/chat/completions"),
     11434: ("OLLAMA_URL", "ollama11434", "/api/chat"),
     3001: ("FREELLMAPI_URL", "freeLlm3001", "/v1/chat/completions"),
 }
-OLLAMA_MODEL = "hf.co/DavidAU/Qwen3.5-9B-The-Defiant-Fable-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP-GGUF:Q4_K_M"
+MAGNITUDE_CLI = os.path.join(os.path.expanduser("~"), "AppData", "Local", "Programs", "Magnitude CLI", "magnitude.exe")
 DIAGNOSTICS = Diagnostics("delegate", ())
 
 
@@ -18,11 +19,14 @@ def provider_config(cfg):
     result = dict(cfg) if isinstance(cfg, dict) else {}
     for port, (env, key, path) in PROVIDERS.items():
         base = os.getenv(env, "").rstrip("/")
-        default = f"http://127.0.0.1:{port}{path}"
+        default_host = "http://127.0.0.1"
+        default = f"{default_host}:{port}{path}"
         url = base + path if base else result.get(key + "Url", default)
         try:
             target = urlsplit(url if isinstance(url, str) else "")
             allowed = {"localhost", "127.0.0.1", "::1"}
+            if port == 10100:
+                allowed.add("192.168.2.2")
             if base:
                 allowed.add("freellmapi" if port == 3001 else "host.docker.internal")
             if (target.scheme != "http" or target.hostname not in allowed or target.port != port
@@ -35,14 +39,53 @@ def provider_config(cfg):
         result[key + "Url"] = url
         model = result.get(key + "Model")
         if not isinstance(model, str) or not model.strip() or len(model) > 200:
-            result[key + "Model"] = OLLAMA_MODEL if port == 11434 else "default"
+            result[key + "Model"] = "default"
     return result
+
+
+def magnitude_loaded(url="http://127.0.0.1:10100/inference/v1/models"):
+    """Return the loaded Magnitude model id, or None while it is unavailable."""
+    try:
+        cli = MAGNITUDE_CLI if os.path.isfile(MAGNITUDE_CLI) else shutil.which("magnitude")
+        if not cli:
+            return None
+        result = subprocess.run([cli, "models", "list", "--json"], capture_output=True,
+                                text=True, timeout=8, check=True)
+        running = {model["modelId"] for model in json.loads(result.stdout).get("models", [])
+                   if model.get("acquisitionState", {}).get("residencyState", {}).get("_tag")
+                   in {"Running", "Loaded", "Ready"}}
+        if not running:
+            return None
+        target = urlsplit(url)
+        conn = http.client.HTTPConnection(target.hostname, target.port or 10100, timeout=0.6)
+        conn.request("GET", target.path)
+        response = conn.getresponse()
+        if response.status != 200:
+            return None
+        data = json.loads(response.read(1048576))
+        for model in data.get("data", []):
+            model_id = str(model.get("id") or "")
+            if model_id in running:
+                return model_id
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError, http.client.HTTPException):
+        return None
+    return None
 
 
 def infer(port, url, payload):
     target = urlsplit(url)
-    with closing(http.client.HTTPConnection(target.hostname, port, timeout=55 if port == 11434 else 25)) as c:
-        c.request("POST", target.path, json.dumps(payload), {"Content-Type": "application/json"})
+    timeout = 120 if port == 10100 else 55 if port == 11434 else 25
+    with closing(http.client.HTTPConnection(target.hostname, port, timeout=timeout)) as c:
+        headers = {"Content-Type": "application/json"}
+        if port == 10100:
+            try:
+                with open(os.path.join(os.path.expanduser("~"), ".magnitude", "config.json"), encoding="utf-8") as config_file:
+                    magnitude_key = str(json.load(config_file).get("network", {}).get("apiKey", "")).strip()
+                if magnitude_key:
+                    headers["Authorization"] = f"Bearer {magnitude_key}"
+            except (OSError, ValueError, TypeError):
+                pass
+        c.request("POST", target.path, json.dumps(payload), headers)
         r = c.getresponse()
         if r.status != 200:
             raise ValueError("provider unavailable")
@@ -124,9 +167,11 @@ def delegate(body, cfg, extract, *, chat_system=None):
             db.execute("INSERT INTO delegations VALUES(?,?,?,?,'running',?,?,0,NULL,NULL)",
                        (tid, ident, digest, now, cap, cost*2))
         used, reply, backend = 0, "", ""
-        for port, path, args in [
-            (1339, cfg["uncensored1339Url"], dict(model=cfg.get("uncensored1339Model","default"), max_tokens=limit)),
-            (11434, cfg["ollama11434Url"], dict(model=cfg.get("ollama11434Model", OLLAMA_MODEL), options={"num_predict":limit, "num_ctx":min(16384, max(2048, cost))}, think=False))]:
+        routes = []
+        magnitude_model = magnitude_loaded()
+        if magnitude_model:
+            routes.append((10100, cfg["magnitudeUrl"], dict(model=magnitude_model, max_tokens=limit)))
+        for port, path, args in routes:
             target = urlsplit(path)
             try:
                 with socket.create_connection((target.hostname, port), timeout=0.6):

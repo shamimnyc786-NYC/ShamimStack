@@ -131,7 +131,7 @@
                                 <TextBlock Text="S22U" Foreground="#CBD5E1" FontFamily="Consolas" FontSize="11" Margin="0,0,12,0"/>
                                 <TextBlock x:Name="TxtGate3001" Text=":3001 --" Foreground="#94A3B8" FontFamily="Consolas" FontSize="11"/>
                             </StackPanel>
-                            <TextBlock x:Name="TxtWsl" Text="WSL: 0 GB" Foreground="#94A3B8" FontFamily="Consolas" FontSize="11" HorizontalAlignment="Right"/>
+                            <TextBlock x:Name="TxtHyperV" Text="Hyper-V: E:\DockerData" Foreground="#94A3B8" FontFamily="Consolas" FontSize="11" HorizontalAlignment="Right"/>
                         </DockPanel>
                         <UniformGrid Columns="3">
                             <Button x:Name="BtnSyncWires" Content="SYNC WIRES" Height="26" Margin="0,0,4,0" Background="#0C4A6E" Foreground="#E0F2FE" BorderBrush="#0284C7" FontFamily="Consolas" FontWeight="Bold" FontSize="11"/>
@@ -158,7 +158,7 @@
                     <Grid>
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                         <DockPanel Grid.Row="0" Margin="0,0,0,4">
-                            <TextBlock Text="JARVIS LOG (PERSISTENT // QWEN3.5-9B HERETIC)" Foreground="#64748B" FontFamily="Consolas" FontSize="10" DockPanel.Dock="Left" VerticalAlignment="Center"/>
+                            <TextBlock Text="JARVIS LOG (PERSISTENT // MAGNITUDE QWEN4)" Foreground="#64748B" FontFamily="Consolas" FontSize="10" DockPanel.Dock="Left" VerticalAlignment="Center"/>
                             <Button x:Name="BtnCopy" Content="COPY" Width="50" Height="20" DockPanel.Dock="Right" Background="#1E293B" Foreground="#38BDF8" BorderBrush="#334155" FontFamily="Consolas" FontSize="10"/>
                         </DockPanel>
                         <TextBox x:Name="TxtJarvisReply" Grid.Row="1" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
