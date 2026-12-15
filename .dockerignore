@@ -1,19 +1,7 @@
-.git
-.gitignore
-.venv/
-__pycache__/
-*.py[cod]
-*.pkl
-*.db
-*.sqlite*
-*.jsonl
-.env
-**/.env
-freellmapi/
-mcp/
-.vscode/
-*.ps1
-*.xaml
-*.vbs
-*.bak
-ml_persistent_state.json
+# The image only needs the locked dependencies and explicitly copied runtime modules.
+*
+!requirements.lock
+!hud_engine.py
+!local_delegate.py
+!stack_runtime.py
+!chatgpt_relay.py

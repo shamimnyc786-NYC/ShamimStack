@@ -102,7 +102,7 @@ class TelemetryTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["backend"], "freellmapi_3001")
         self.assertEqual(result["reply"], "fallback reply")
-        self.assertEqual(calls, ["ollama", "1339", "3001"])
+        self.assertEqual(calls, ["3001"])
 
     def test_controls(self):
         initial = self.hud.engine.auto_heal_enabled
@@ -144,15 +144,15 @@ class TelemetryTests(unittest.TestCase):
 
     def test_delegation(self):
         body = json.dumps({"task": "test", "context": "x" * 10000, "token_budget": 2048})
-        answer = {"message": {"content": "ok"}}
-        with patch("local_delegate.infer", side_effect=[OSError(), answer]) as infer:
+        answer = {"choices": [{"message": {"content": "ok"}}], "message": {"content": "ok"}}
+        with patch("local_delegate.infer", return_value=answer) as infer:
             status, data = self.request("/delegate", body)
             self.assertEqual(status, 200)
             self.assertTrue(data["compacted"])
-            self.assertEqual(data["backend"], "11434")
+            self.assertEqual(data["backend"], "10100")
             self.assertTrue(infer.call_args.args[2]["model"])
             self.assertEqual(self.request("/delegate", body)[0], 409)
-            self.assertEqual(infer.call_count, 2)
+            self.assertEqual(infer.call_count, 1)
         self.assertTrue((self.hud.BASE_DIR / "orchestrator.sqlite3").exists())
 
     def test_full_window_retraining(self):
@@ -226,7 +226,7 @@ class TelemetryTests(unittest.TestCase):
             thread.start()
             def post(body, headers):
                 with closing(http.client.HTTPConnection(*server.server_address, timeout=5)) as conn:
-                    conn.request("POST", "/v1/relay", body, headers)
+                    conn.request("POST", "/v1/relay", body.encode("utf-8") if isinstance(body, str) else body, headers)
                     response = conn.getresponse()
                     response.read()
                     return response.status

@@ -4,6 +4,11 @@ from contextlib import closing
 from stack_runtime import ROOT, Diagnostics
 
 from urllib.parse import urlsplit
+from pathlib import Path
+try:
+    import tomllib
+except ImportError:  # Python < 3.11: fall back to built-in defaults
+    tomllib = None
 
 PROVIDERS = {
     10100: ("MAGNITUDE_URL", "magnitude", "/inference/v1/chat/completions"),
@@ -13,6 +18,36 @@ PROVIDERS = {
 }
 MAGNITUDE_CLI = os.path.join(os.path.expanduser("~"), "AppData", "Local", "Programs", "Magnitude CLI", "magnitude.exe")
 DIAGNOSTICS = Diagnostics("delegate", ())
+ROUTING_FILE = Path(os.getenv("SHAMIMSTACK_PROVIDERS") or Path(__file__).resolve().parent / "config" / "providers.toml")
+_ROUTING_DEFAULTS = {
+    "fast": "hf:nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB/Nemotron-3.5-Bolt-E4B-Q4_K_M.gguf",
+    "deep": "hf:OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/v2/Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q3_K_XL-00001-of-00002.gguf",
+    "fast_timeout": 60, "deep_timeout": 300, "escalate_tokens": 6000, "legacy_ports": (),
+}
+
+
+def load_routing(path=None):
+    """Model tiers from config/providers.toml; built-in defaults if the file is missing or invalid."""
+    path = Path(path) if path else ROUTING_FILE
+    out = dict(_ROUTING_DEFAULTS)
+    if not path.is_file():
+        return out
+    try:
+        with open(path, "rb") as fh:
+            data = tomllib.load(fh)
+        tiers = data["providers"]["magnitude"]["tiers"]
+        routing = data.get("routing", {})
+        out.update(
+            fast=str(tiers["fast"]["model"]), deep=str(tiers["deep"]["model"]),
+            fast_timeout=int(tiers["fast"].get("timeout_seconds", 60)),
+            deep_timeout=int(tiers["deep"].get("timeout_seconds", 300)),
+            escalate_tokens=int(routing.get("escalate", {}).get("when", {}).get("prompt_tokens_over", 6000)),
+            legacy_ports=tuple(int(p) for p in routing.get("legacy_ports", ())),
+        )
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        DIAGNOSTICS.error("routing_config_invalid", error=type(exc).__name__)
+        return dict(_ROUTING_DEFAULTS)
+    return out
 
 
 def provider_config(cfg):
@@ -72,9 +107,9 @@ def magnitude_loaded(url="http://127.0.0.1:10100/inference/v1/models"):
     return None
 
 
-def infer(port, url, payload):
+def infer(port, url, payload, timeout=None):
     target = urlsplit(url)
-    timeout = 120 if port == 10100 else 55 if port == 11434 else 25
+    timeout = timeout or (120 if port == 10100 else 55 if port == 11434 else 25)
     with closing(http.client.HTTPConnection(target.hostname, port, timeout=timeout)) as c:
         headers = {"Content-Type": "application/json"}
         if port == 10100:
@@ -157,7 +192,7 @@ def delegate(body, cfg, extract, *, chat_system=None):
         init_snapshots(db)
         with db:
             db.execute("BEGIN IMMEDIATE")
-            db.execute("UPDATE delegations SET state='expired',used=reserved,reserved=0 WHERE state='running' AND started<?", (now-100,))
+            db.execute("UPDATE delegations SET state='expired',used=reserved,reserved=0 WHERE state='running' AND started<?", (now-360,))
             if db.execute("SELECT count(*) FROM delegations WHERE state='running'").fetchone()[0] >= 3:
                 return 429, {"ok": False, "error": "worker limit"}
             if db.execute("""SELECT 1 FROM delegations WHERE
@@ -167,11 +202,20 @@ def delegate(body, cfg, extract, *, chat_system=None):
             db.execute("INSERT INTO delegations VALUES(?,?,?,?,'running',?,?,0,NULL,NULL)",
                        (tid, ident, digest, now, cap, cost*2))
         used, reply, backend = 0, "", ""
-        routes = []
-        magnitude_model = magnitude_loaded()
-        if magnitude_model:
-            routes.append((10100, cfg["magnitudeUrl"], dict(model=magnitude_model, max_tokens=limit)))
-        for port, path, args in routes:
+        # Magnitude first: it loads models on demand, so no pre-loaded model is needed.
+        # Small tasks use whatever is loaded (no model swap) or the Fast tier; big tasks use Deep.
+        routing = load_routing()
+        loaded = magnitude_loaded()
+        model = routing["deep"] if cost > routing["escalate_tokens"] else (loaded or routing["fast"])
+        mag_timeout = routing["deep_timeout"] if model == routing["deep"] else routing["fast_timeout"]
+        routes = [(10100, cfg["magnitudeUrl"], dict(model=model, max_tokens=limit), mag_timeout)]
+        if 1339 in routing["legacy_ports"]:
+            routes.append((1339, cfg["uncensored1339Url"], dict(model=cfg.get("uncensored1339Model", "default"), max_tokens=limit), None))
+        if 11434 in routing["legacy_ports"]:
+            routes.append((11434, cfg["ollama11434Url"], dict(model=cfg.get("ollama11434Model", "default"),
+                                                  options={"num_predict": limit, "num_ctx": min(16384, max(2048, cost))},
+                                                  think=False), None))
+        for port, path, args, call_timeout in routes:
             target = urlsplit(path)
             try:
                 with socket.create_connection((target.hostname, port), timeout=0.6):
@@ -184,7 +228,7 @@ def delegate(body, cfg, extract, *, chat_system=None):
                 continue
             tokens, estimated = cost, True
             try:
-                out = infer(port, path, dict(args, messages=messages, stream=False))
+                out = infer(port, path, dict(args, messages=messages, stream=False), call_timeout)
                 count = (out.get("usage") or {}).get("total_tokens") or (out.get("prompt_eval_count",0)+out.get("eval_count",0))
                 if type(count) is int and count > 0:
                     tokens, estimated = count, False
