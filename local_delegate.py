@@ -20,7 +20,7 @@ MAGNITUDE_CLI = os.path.join(os.path.expanduser("~"), "AppData", "Local", "Progr
 DIAGNOSTICS = Diagnostics("delegate", ())
 ROUTING_FILE = Path(os.getenv("SHAMIMSTACK_PROVIDERS") or Path(__file__).resolve().parent / "config" / "providers.toml")
 _ROUTING_DEFAULTS = {
-    "fast": "hf:nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB/Nemotron-3.5-Bolt-E4B-Q4_K_M.gguf",
+    "fast": "hf:OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/v2/Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q3_K_XL-00001-of-00002.gguf",
     "deep": "hf:OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/v2/Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q3_K_XL-00001-of-00002.gguf",
     "fast_timeout": 60, "deep_timeout": 300, "escalate_tokens": 6000, "legacy_ports": (),
 }
