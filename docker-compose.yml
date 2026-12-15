@@ -3,6 +3,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      provenance: mode=max
+      sbom: true
     container_name: shamim-telemetry
     restart: unless-stopped
     init: true

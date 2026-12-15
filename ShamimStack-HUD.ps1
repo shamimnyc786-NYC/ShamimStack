@@ -35,7 +35,7 @@ try {
         'PanelFull','PanelOrb','BtnChecklist','BtnPin','BtnOrbMode','BtnTray','BtnClose',
         'TxtHeartPulse','TxtHeartClock','TxtHeartIo','TxtCpu','BarCpu','TxtGpu','BarGpu',
         'TxtRam','BarRam','TxtMlLabel','TxtMl','BarMl','TxtOllamaModel','TxtPower',
-        'DotA56','DotS22','TxtGate3001','TxtWsl','BtnSyncWires','BtnPort1339','BtnHealToggle',
+        'DotA56','DotS22','TxtGate3001','TxtHyperV','BtnSyncWires','BtnPort1339','BtnHealToggle',
         'PanelApproval','BtnApprove','BtnDismiss','TxtApprovalTitle','TxtApprovalDesc',
         'BtnCopy','TxtJarvisReply','TxtPrompt','BtnAsk','TxtOrbStat'
     )) { $ctrl[$n] = $win.FindName($n) }
@@ -47,6 +47,7 @@ try {
 
     $script:IsOrb = $false
     $script:PendingAskJobId = $null
+    $script:AskPollFailureLogged = $false
     function Set-OrbMode([bool]$enable) {
         $script:IsOrb = $enable
         if ($enable) {
@@ -95,10 +96,7 @@ try {
         if ($running.Count -gt 0) {
             $running | Stop-Process -Force -ErrorAction SilentlyContinue
             Append-Log '1339' 'Stopped Standalone Vulkan llama-server.'
-        } elseif (Test-Path -LiteralPath $Launcher1339) {
-            Start-Process -FilePath $pwshBin -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$Launcher1339`"" -WindowStyle Minimized
-            Append-Log '1339' 'Launching Standalone Vulkan Qwen3.5-9B on :1339...'
-        } else { Append-Log '1339' "Launcher missing: $Launcher1339" }
+        } else { Append-Log '1339' 'Standalone launch disabled while Magnitude Qwen4 owns unified RAM.' }
     })
 
     function Send-Prompt {
@@ -149,16 +147,25 @@ try {
         $ctrl['TxtHeartPulse'].Text = if ($script:PulseTick) { '[ ♥ ] LIVE' } else { '[ ♡ ] LIVE' }
         if ($script:PendingAskJobId) {
             try {
-                $job = Invoke-RestMethod -Uri "$ApiBase/ask-status/$($script:PendingAskJobId)" -TimeoutSec 2
+                $job = Invoke-RestMethod -Uri "$ApiBase/ask-status/$($script:PendingAskJobId)" -TimeoutSec 8
                 if ($job.status -eq 'complete') {
                     Append-Log 'JARVIS' ([string]$job.reply)
                     $script:PendingAskJobId = $null
+                    $script:AskPollFailureLogged = $false
                     $ctrl['BtnAsk'].IsEnabled = $true; $ctrl['BtnAsk'].Content = 'ASK'
                 }
             } catch {
-                Append-Log 'ERR' $_.Exception.Message
-                $script:PendingAskJobId = $null
-                $ctrl['BtnAsk'].IsEnabled = $true; $ctrl['BtnAsk'].Content = 'ASK'
+                $statusCode = 0
+                try { $statusCode = [int]$_.Exception.Response.StatusCode } catch {}
+                if ($statusCode -in 400, 404) {
+                    Append-Log 'ERR' 'JARVIS lost this queued job; please retry the prompt.'
+                    $script:PendingAskJobId = $null
+                    $script:AskPollFailureLogged = $false
+                    $ctrl['BtnAsk'].IsEnabled = $true; $ctrl['BtnAsk'].Content = 'ASK'
+                } elseif (-not $script:AskPollFailureLogged) {
+                    Append-Log 'ERR' 'JARVIS is still working; status check timed out, retrying.'
+                    $script:AskPollFailureLogged = $true
+                }
             }
         }
         try {
@@ -174,7 +181,7 @@ try {
             $ctrl['TxtOllamaModel'].Text = "Ollama: $($d.ollama_model) ($($d.ollama_gpu))"
             $ctrl['TxtPower'].Text       = "$($d.power) | Wi-Fi: $($d.wifi)"
             $ctrl['TxtGate3001'].Text    = if ($d.gate_3001) { ':3001 UP' } else { ':3001 OFF' }
-            $ctrl['TxtWsl'].Text         = "WSL: $($d.wsl_gb) GB"
+            $ctrl['TxtHyperV'].Text      = 'Hyper-V: E:\DockerData'
             if ($d.port_1339) { $ctrl['BtnPort1339'].Content = '1339: VULKAN ON'; $ctrl['BtnPort1339'].Background = $bc.ConvertFromString('#7E22CE') }
             else { $ctrl['BtnPort1339'].Content = '1339: OFF'; $ctrl['BtnPort1339'].Background = $bc.ConvertFromString('#334155') }
             if ($null -ne $d.fleet) {
