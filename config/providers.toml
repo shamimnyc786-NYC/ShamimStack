@@ -13,10 +13,10 @@ api_key_source = "~/.magnitude/config.json (network.apiKey)"
 requires_internet = false
 
 [providers.magnitude.tiers.fast]
-model = "hf:nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB/Nemotron-3.5-Bolt-E4B-Q4_K_M.gguf"
+model = "hf:OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/v2/Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q3_K_XL-00001-of-00002.gguf"
 context_tokens = 32768
 timeout_seconds = 180          # covers a cold load of the model from D: (warm replies take ~1 s)
-notes = "6.2 GB, fits fully in the 12 GB GPU. Default for HUD replies, routing, tool calls."
+notes = "Active local Magnitude model (Qwen4-35B-A3B-Uncensored-Heretic-v3)."
 
 [providers.magnitude.tiers.deep]
 model = "hf:OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/v2/Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q3_K_XL-00001-of-00002.gguf"
