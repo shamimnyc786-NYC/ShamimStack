@@ -32,3 +32,13 @@ logs/
 *token*.json
 adbkey*
 ml_persistent_state.json
+.venv/
+__pycache__/
+*.pyc
+*.bak.*
+*.db
+*.sqlite3
+*.jsonl
+*.pkl
+logs/
+freellmapi/

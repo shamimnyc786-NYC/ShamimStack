@@ -6,6 +6,9 @@ services:
       provenance: mode=max
       sbom: true
     container_name: shamim-telemetry
+    depends_on:
+      freellmapi:
+        condition: service_healthy
     restart: unless-stopped
     init: true
     read_only: true

@@ -1,0 +1,80 @@
+# ShamimStack model routing: the one source of truth for Jarvis and scripts.
+# Read by local_delegate.py (Python's built-in tomllib). Secrets never go here:
+# each provider names the environment variable that holds its key.
+version = 1
+updated = 2026-12-15
+engine = "magnitude"          # the only local model server; owns the GPU
+
+[providers.magnitude]
+kind = "openai-compatible"
+base_url = "http://127.0.0.1:10100/inference/v1"
+container_base_url = "http://host.docker.internal:10100/inference/v1"
+api_key_source = "~/.magnitude/config.json (network.apiKey)"
+requires_internet = false
+
+[providers.magnitude.tiers.fast]
+model = "hf:nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB/Nemotron-3.5-Bolt-E4B-Q4_K_M.gguf"
+context_tokens = 32768
+timeout_seconds = 180          # covers a cold load of the model from D: (warm replies take ~1 s)
+notes = "6.2 GB, fits fully in the 12 GB GPU. Default for HUD replies, routing, tool calls."
+
+[providers.magnitude.tiers.deep]
+model = "hf:OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/v2/Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q3_K_XL-00001-of-00002.gguf"
+context_tokens = 65536
+timeout_seconds = 300
+notes = "30.9 GB, part streamed from D:. Code, plans, long reasoning."
+
+[providers.anthropic]
+kind = "anthropic-messages"
+base_url = "https://api.anthropic.com"
+api_key_env = "ANTHROPIC_API_KEY"
+model = "claude-opus-5-5"
+requires_internet = true
+enabled = false               # opt-in per request; traffic goes through the Mac link
+
+[providers.gemini]
+kind = "openai-compatible"
+base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
+api_key_env = "GEMINI_API_KEY"
+model = "gemini-2.5-flash"
+requires_internet = true
+enabled = false
+
+[providers.freellmapi]
+kind = "openai-compatible"
+base_url = "http://127.0.0.1:3001/v1"
+container_base_url = "http://freellmapi:3001/v1"
+api_key_env = "FREELLMAPI_KEY"
+model = "default"
+requires_internet = true      # forwards to free cloud tiers
+enabled = false
+
+[routing]
+default = "magnitude.fast"
+legacy_ports = []             # retired: 1339 (llama.cpp), 11434 (Ollama). Add a port here only to re-enable it.
+no_service_stops_another = true
+
+[routing.escalate]
+to = "magnitude.deep"
+
+[routing.escalate.when]
+prompt_tokens_over = 6000
+tags = ["code", "plan", "analysis", "review"]
+user_command = "/deep"
+
+[routing.cloud_fallback]
+enabled = false
+order = ["anthropic", "gemini"]
+only_when_online = true
+never_for_tags = ["private", "credentials", "family"]
+
+[ports]
+8771 = "Jarvis HUD (native, 127.0.0.1)"
+8772 = "HUD telemetry container (127.0.0.1)"
+# 8773 retired (ChatGPT relay)
+3001 = "freellmapi container (127.0.0.1)"
+10100 = "Magnitude (this PC and Docker; tailnet blocked by ShamimStack-Block-10100-Remote)"
+
+[devices]                     # address by Tailscale MagicDNS name, not 100.x IPs
+galaxy-a56 = { adb_port = 5555 }
+galaxy-s22 = { adb_port = 5555, resets_on_reboot = true }

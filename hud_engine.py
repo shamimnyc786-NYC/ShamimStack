@@ -46,6 +46,10 @@ OLLAMA_URL = _providers["ollama11434Url"].removesuffix("/api/chat")
 LLAMA_HOST = urlsplit(_providers["uncensored1339Url"]).hostname
 FREE_HOST = urlsplit(_providers["freeLlm3001Url"]).hostname
 MAGNITUDE_HOST = urlsplit(_providers["magnitudeUrl"]).hostname
+from local_delegate import load_routing as _load_routing
+
+def _legacy_ports() -> set[int]:
+    return set(_load_routing().get("legacy_ports") or ())
 MANIFEST_PATH = HOME / ".shamimstack" / "infrastructure_manifest.json"
 
 
@@ -70,7 +74,7 @@ def infrastructure_state() -> dict:
                           "loaded_model": magnitude_loaded()},
             "docker": {"root": manifest.get("virtualization", {}).get("docker_data_root"),
                        "root_exists": Path("E:/DockerData").exists(), "freellmapi_up": tcp_open("127.0.0.1", 3001)},
-            "relay_up": tcp_open("127.0.0.1", 8773),
+            "relay_up": False,
             "fleet": {d["id"]: tcp_open(d["ip"], d["port"], 0.4) for d in load_adb_fleet()},
             "local_backup_dirs": [p for p in manifest.get("cloud_backup", {}).get("prohibited_local_dirs", []) if Path(p).exists()]}
 
@@ -131,11 +135,13 @@ def append_jsonl(path: Path, obj: dict):
 
 def live_stack_grounding() -> str:
     """Build a short, current Windows-native grounding block for every JARVIS ask."""
+    legacy = _legacy_ports()
     ports = {
-        11434: tcp_open("127.0.0.1", 11434),
-        3001: tcp_open("127.0.0.1", 3001),
+        10100: tcp_open(MAGNITUDE_HOST, 10100),
+        3001: tcp_open(FREE_HOST, 3001),
         8771: tcp_open("127.0.0.1", 8771),
-        1339: tcp_open("127.0.0.1", 1339),
+        11434: tcp_open("127.0.0.1", 11434) if 11434 in legacy else False,
+        1339: tcp_open(LLAMA_HOST, 1339) if 1339 in legacy else False,
     }
     fleet = load_adb_fleet()
     adb_states = []
@@ -163,12 +169,11 @@ def live_stack_grounding() -> str:
         "Host DESKTOP-51I58LG, Windows 11, PowerShell 7.7.1, AMD Ryzen 7 PRO 7840U, "
         "Radeon 780M Vulkan. Use Windows PowerShell commands only; never suggest nvidia-smi, "
         "lsof, Linux shell commands, or NVIDIA/ROCm tooling. "
-        f"Ports: 11434 Ollama Vulkan={'OPEN' if ports[11434] else 'CLOSED'}, "
+        f"Ports: 10100 Magnitude={'OPEN' if ports[10100] else 'CLOSED'}, "
         f"3001 FreeLLMAPI={'OPEN' if ports[3001] else 'CLOSED'}, "
         f"8771 JARVIS={'OPEN' if ports[8771] else 'CLOSED'}, "
-        f"1339 actual={'OPEN' if ports[1339] else 'FREE/CLOSED'}, "
-        "Production model is the 9B baseline; Ollama request num_ctx is capped at 16384. "
-        "Do not describe production context as 32768 or 131072. "
+        f"retired(11434,1339,8773)={'LEGACY_ENABLED' if legacy else 'RETIRED'}. "
+        "Authoritative model routing is config/providers.toml (Magnitude :10100 fast/deep tiers). "
         f"ADB fleet: {'; '.join(adb_states)}. "
         f"ReMoni repo={REMONI_DIR} exists={REMONI_DIR.is_dir()} debug_apk_count={apk_count}. "
         f"Infrastructure manifest and live drift: {json.dumps(infrastructure_state(), ensure_ascii=False)}. "
@@ -267,6 +272,8 @@ class TelemetryEngine:
         })
 
     def _check_ollama(self) -> tuple[bool, str, str]:
+        if 11434 not in _legacy_ports():
+            return True, "RETIRED", "N/A"
         try:
             with urllib.request.urlopen(f"{OLLAMA_URL}/api/ps", timeout=1.2) as r:
                 data = json.loads(r.read().decode("utf-8"))
@@ -281,10 +288,35 @@ class TelemetryEngine:
 
     def _check_apipa(self) -> bool:
         try:
-            for addrs in psutil.net_if_addrs().values():
-                for a in addrs:
-                    if getattr(a, "family", None) == socket.AF_INET and str(a.address).startswith("169.254."):
-                        return True
+            stats = psutil.net_if_stats()
+            addrs_map = psutil.net_if_addrs()
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                    s.connect(("1.1.1.1", 53))
+                    route_ip = s.getsockname()[0]
+                if route_ip and not route_ip.startswith(("169.254.", "127.")):
+                    return False
+            except OSError:
+                pass
+            for name, addrs in addrs_map.items():
+                st = stats.get(name)
+                if not st or not st.isup:
+                    continue
+                if "eth" in name.lower():
+                    for a in addrs:
+                        ip = str(getattr(a, "address", ""))
+                        if getattr(a, "family", None) == socket.AF_INET and ip and not ip.startswith(("169.254.", "127.")):
+                            return False
+            for name, addrs in addrs_map.items():
+                st = stats.get(name)
+                if not st or not st.isup:
+                    continue
+                lname = name.lower()
+                if "wi-fi" not in lname and "wifi" not in lname and "wlan" not in lname:
+                    continue
+                v4 = [str(a.address) for a in addrs if getattr(a, "family", None) == socket.AF_INET]
+                if any(ip.startswith("169.254.") for ip in v4) and not any(not ip.startswith(("169.254.", "127.")) for ip in v4):
+                    return True
         except Exception:
             pass
         return False
@@ -331,9 +363,10 @@ class TelemetryEngine:
             bat = None
         power_str = f"{bat.percent:.0f}% {'AC' if bat.power_plugged else 'BAT'}" if bat else "UNKNOWN"
 
+        legacy = _legacy_ports()
         ollama_up, ollama_model, ollama_gpu = self._check_ollama()
         gate_3001 = tcp_open(FREE_HOST, 3001, 0.35)
-        port_1339 = tcp_open(LLAMA_HOST, 1339, 0.35)
+        port_1339 = tcp_open(LLAMA_HOST, 1339, 0.35) if 1339 in legacy else False
         magnitude_model = magnitude_loaded()
         apipa = self._check_apipa()
 
@@ -345,7 +378,7 @@ class TelemetryEngine:
                 "up": tcp_open(dev["ip"], dev["port"], 0.4),
             }
 
-        gpu_est = round(min(100.0, (cpu * 0.45) + (28.0 if (ollama_model != "IDLE" and ollama_up) or port_1339 else 4.0)), 1)
+        gpu_est = round(min(100.0, (cpu * 0.45) + (28.0 if bool(magnitude_model) or (ollama_model not in ("IDLE", "RETIRED", "OFFLINE") and ollama_up) or port_1339 else 4.0)), 1)
         vec = [cpu, ram, gpu_est, io_mbs, float(workers)]
         ml_health, ml_status = self._score_sample(vec)
 
@@ -356,7 +389,7 @@ class TelemetryEngine:
             if apipa and self._circuit_ok("wifi_apipa"):
                 subprocess.Popen(["ipconfig", "/renew"], creationflags=CREATE_NO_WINDOW)
                 self._log_heal(0, "wifi_apipa", "ipconfig /renew", "triggered")
-            if not ollama_up and self.pending_approval is None:
+            if (11434 in legacy) and not ollama_up and self.pending_approval is None:
                 self.pending_approval = {
                     "id": "restart_ollama", "nonce": uuid.uuid4().hex, "issued": time.monotonic(),
                     "title": "TIER 1 APPROVAL: Ollama Offline",
@@ -393,13 +426,16 @@ class TelemetryEngine:
 
     def sync_wires(self) -> str:
         infrastructure_state()
-        o_up, _, _ = self._check_ollama()
+        legacy = _legacy_ports()
         parts = [
             f"Magnitude(:10100)={'ACTIVE' if magnitude_loaded() else 'READY/NO_MODEL'}",
-            f"Ollama(:11434)={'UP' if o_up else 'DOWN'}",
             f"FreeLLM(:3001)={'UP' if tcp_open(FREE_HOST, 3001, 0.4) else 'DOWN'}",
-            f":1339={'ACTIVE' if tcp_open(LLAMA_HOST, 1339, 0.35) else 'FREE'}",
         ]
+        if 11434 in legacy:
+            o_up, _, _ = self._check_ollama()
+            parts.append(f"Ollama(:11434)={'UP' if o_up else 'DOWN'}")
+        if 1339 in legacy:
+            parts.append(f":1339={'ACTIVE' if tcp_open(LLAMA_HOST, 1339, 0.35) else 'FREE'}")
         adb_bin = find_adb()
         adb_notes = []
         for dev in load_adb_fleet():
@@ -453,7 +489,7 @@ class TelemetryEngine:
         sys_ctx = (
             f"You are Jarvis, Shamim's local workstation agent on ThinkPad P16s (Ryzen 7840U/780M).  EMAIL POLICY (STRICT): The ONLY authorized email recipient is Shamimnyc786@gmail.com. NEVER invent, draft, or reference any other email addresses (such as team@*, ops@*, devops@*). Do not claim emails were sent unless an actual SMTP tool ran."
             f"Live telemetry: CPU {s.get('cpu')}%, RAM {s.get('ram')}%, ML {s.get('ml_status')} ({s.get('ml_health')}), "
-            f"Ollama {s.get('ollama_model')}, Port1339={'UP' if s.get('port_1339') else 'OFF'}. Be concise and direct.\n"
+            f"Magnitude {((s.get('magnitude') or {}).get('loaded_model') or 'IDLE')}. Be concise and direct.\n"
             + live_stack_grounding()
         )
         reply = sanitize_windows_grounding_reply(ensure_non_empty_jarvis_reply(ask_jarvis(prompt, system_prompt=sys_ctx)))
@@ -747,7 +783,7 @@ def _jg_tcp_open(port, timeout=0.6):
         return False
 
 def _jg_live_telemetry_snapshot(cfg):
-    ports = cfg.get("ports") or [8771, 3001, 11434, 1339]
+    ports = cfg.get("ports") or ([8771, 10100, 3001] + sorted(_legacy_ports()))
     port_status = {str(p): _jg_tcp_open(p) for p in ports}
     adb_lines = []
     adb_bin = _jg_shutil.which("adb")
@@ -967,8 +1003,13 @@ _uq_usage = threading.local()
 
 def ask_jarvis_qwen_uncensored(prompt: str, system_prompt: str | None = None) -> dict:
     errors = []
-    routes = (
-        (_uq_chat_freellm, "freellmapi_3001"),
+    legacy = _legacy_ports()
+    routes = tuple(
+        (fn, label) for fn, label, port in (
+            (_uq_chat_ollama, "ollama_11434", 11434),
+            (_uq_chat_openai_1339, "uncensored_1339", 1339),
+            (_uq_chat_freellm, "freellmapi_3001", 3001),
+        ) if port == 3001 or port in legacy
     )
     with _UQ_INFERENCE_LOCK:
         for attempt, (fn, label) in enumerate(routes):
