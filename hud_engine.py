@@ -1000,7 +1000,7 @@ def _uq_chat_freellm(prompt: str, system_prompt: str | None = None, timeout: int
             {"role": "system", "content": system_prompt or _UQ_SYSTEM},
             {"role": "user", "content": prompt},
         ],
-        "max_tokens": 512,
+        "max_tokens": 2048,
         "temperature": 0.2,
     }
     key = _uq_os.environ.get("FREELLMAPI_KEY", "").strip()
