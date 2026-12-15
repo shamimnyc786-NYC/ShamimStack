@@ -92,11 +92,17 @@ try {
         $ctrl['PanelApproval'].Visibility = 'Collapsed'
     })
     $ctrl['BtnPort1339'].Add_Click({
-        $running = @(Get-Process -Name 'llama-server' -ErrorAction SilentlyContinue)
-        if ($running.Count -gt 0) {
-            $running | Stop-Process -Force -ErrorAction SilentlyContinue
-            Append-Log '1339' 'Stopped Standalone Vulkan llama-server.'
-        } else { Append-Log '1339' 'Standalone launch disabled while Magnitude Qwen4 owns unified RAM.' }
+        $magCmd = Get-Command magnitude -ErrorAction SilentlyContinue
+        $magExe = if ($null -ne $magCmd) { $magCmd.Source } else { Join-Path $env:LOCALAPPDATA 'Programs\Magnitude CLI\magnitude.exe' }
+        if (-not (Test-Path -LiteralPath $magExe)) { Append-Log '10100' 'magnitude.exe not found.'; return }
+        $qwenId = 'hf:OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/v2/Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q3_K_XL-00001-of-00002.gguf'
+        if ([string]$ctrl['BtnPort1339'].Content -like '*ON*') {
+            Start-Process -FilePath $magExe -ArgumentList 'models','stop' -WindowStyle Hidden
+            Append-Log '10100' 'Unloading Magnitude model to free unified RAM...'
+        } else {
+            Start-Process -FilePath $magExe -ArgumentList 'models','load',$qwenId -WindowStyle Hidden
+            Append-Log '10100' 'Loading Qwen4-35B in Magnitude (:10100)...'
+        }
     })
 
     function Send-Prompt {
@@ -178,12 +184,19 @@ try {
             $ctrl['TxtMl'].Text          = "$($d.ml_health)"; $ctrl['BarMl'].Value = [double]$d.ml_health
             $ctrl['TxtMlLabel'].Text     = "ML $($d.ml_status)"
             $ctrl['TxtOrbStat'].Text     = "$($d.cpu)% | $($d.ml_health)"
-            $ctrl['TxtOllamaModel'].Text = "Ollama: $($d.ollama_model) ($($d.ollama_gpu))"
+            $magActive = $false; $magReach = $false; $magModel = ''
+            if ($null -ne $d.PSObject.Properties['magnitude'] -and $null -ne $d.magnitude) {
+                $magActive = [bool]$d.magnitude.active
+                $magReach  = [bool]$d.magnitude.reachable
+                $magModel  = [string]$d.magnitude.loaded_model
+            }
+            $shortModel = if ($magModel -match 'Qwen4-35B') { 'Qwen4-35B' } elseif ($magModel) { ($magModel -split '/')[-1] } else { 'IDLE' }
+            $ctrl['TxtOllamaModel'].Text = if ($magActive) { "Magnitude: $shortModel (:10100 ON)" } elseif ($magReach) { 'Magnitude: IDLE (:10100 READY)' } else { 'Magnitude: OFFLINE' }
             $ctrl['TxtPower'].Text       = "$($d.power) | Wi-Fi: $($d.wifi)"
             $ctrl['TxtGate3001'].Text    = if ($d.gate_3001) { ':3001 UP' } else { ':3001 OFF' }
-            $ctrl['TxtHyperV'].Text      = 'Hyper-V: E:\DockerData'
-            if ($d.port_1339) { $ctrl['BtnPort1339'].Content = '1339: VULKAN ON'; $ctrl['BtnPort1339'].Background = $bc.ConvertFromString('#7E22CE') }
-            else { $ctrl['BtnPort1339'].Content = '1339: OFF'; $ctrl['BtnPort1339'].Background = $bc.ConvertFromString('#334155') }
+            $ctrl['TxtHyperV'].Text      = 'Hyper-V: E:\HyperV\VHDs'
+            if ($magActive) { $ctrl['BtnPort1339'].Content = '10100: QWEN4 ON'; $ctrl['BtnPort1339'].Background = $bc.ConvertFromString('#7E22CE') }
+            else { $ctrl['BtnPort1339'].Content = '10100: IDLE'; $ctrl['BtnPort1339'].Background = $bc.ConvertFromString('#334155') }
             if ($null -ne $d.fleet) {
                 $ctrl['DotA56'].Fill = $bc.ConvertFromString($(if ($d.fleet.a56.up) { '#22C55E' } else { '#EF4444' }))
                 $ctrl['DotS22'].Fill = $bc.ConvertFromString($(if ($d.fleet.s22u.up) { '#22C55E' } else { '#EF4444' }))
