@@ -10,7 +10,12 @@ $StateDir     = $env:SHAMIMSTACK_DATA_DIR ?? (Join-Path $env:USERPROFILE '.shami
 $CrashLog     = Join-Path $StateDir 'gate4-hud-crash.log'
 $XamlPath     = Join-Path $StackDir 'ShamimStack-HUD.xaml'
 $ChkPs1       = Join-Path $ToolsDir 'ShamimStack-MasterChecklist.ps1'
-$Launcher1339 = Join-Path $env:LOCALAPPDATA 'llama-cpp-vulkan\Start-Qwen-1339.ps1'
+$ProvidersToml = Join-Path $StackDir 'config\providers.toml'
+function Get-MagnitudeModelId {
+    $text = [IO.File]::ReadAllText($ProvidersToml)
+    $m = [regex]::Match($text, '(?ms)^\[providers\.magnitude\.tiers\.fast\][^\[]*?^model\s*=\s*"([^"]+)"')
+    if ($m.Success) { $m.Groups[1].Value } else { $null }
+}
 $ApiBase      = 'http://127.0.0.1:8771'
 $script:ApprovalBody = '{}'
 function Get-JarvisControlHeaders {
@@ -34,8 +39,8 @@ try {
     foreach ($n in @(
         'PanelFull','PanelOrb','BtnChecklist','BtnPin','BtnOrbMode','BtnTray','BtnClose',
         'TxtHeartPulse','TxtHeartClock','TxtHeartIo','TxtCpu','BarCpu','TxtGpu','BarGpu',
-        'TxtRam','BarRam','TxtMlLabel','TxtMl','BarMl','TxtOllamaModel','TxtPower',
-        'DotA56','DotS22','TxtGate3001','TxtHyperV','BtnSyncWires','BtnPort1339','BtnHealToggle',
+        'TxtRam','BarRam','TxtMlLabel','TxtMl','BarMl','TxtMagnitudeModel','TxtPower',
+        'DotA56','DotS22','TxtGate3001','TxtHyperV','BtnSyncWires','BtnMagnitude10100','BtnHealToggle',
         'PanelApproval','BtnApprove','BtnDismiss','TxtApprovalTitle','TxtApprovalDesc',
         'BtnCopy','TxtJarvisReply','TxtPrompt','BtnAsk','TxtOrbStat'
     )) { $ctrl[$n] = $win.FindName($n) }
@@ -91,17 +96,18 @@ try {
         try { $null = Invoke-RestMethod -Uri "$ApiBase/dismiss" -Method Post -Headers (Get-JarvisControlHeaders) -Body $script:ApprovalBody -ContentType 'application/json' -TimeoutSec 3 } catch {}
         $ctrl['PanelApproval'].Visibility = 'Collapsed'
     })
-    $ctrl['BtnPort1339'].Add_Click({
+    $ctrl['BtnMagnitude10100'].Add_Click({
         $magCmd = Get-Command magnitude -ErrorAction SilentlyContinue
         $magExe = if ($null -ne $magCmd) { $magCmd.Source } else { Join-Path $env:LOCALAPPDATA 'Programs\Magnitude CLI\magnitude.exe' }
         if (-not (Test-Path -LiteralPath $magExe)) { Append-Log '10100' 'magnitude.exe not found.'; return }
-        $qwenId = 'hf:OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/v2/Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q3_K_XL-00001-of-00002.gguf'
-        if ([string]$ctrl['BtnPort1339'].Content -like '*ON*') {
+        if ([string]$ctrl['BtnMagnitude10100'].Content -like '*ON*') {
             Start-Process -FilePath $magExe -ArgumentList 'models','stop' -WindowStyle Hidden
             Append-Log '10100' 'Unloading Magnitude model to free unified RAM...'
         } else {
-            Start-Process -FilePath $magExe -ArgumentList 'models','load',$qwenId -WindowStyle Hidden
-            Append-Log '10100' 'Loading Qwen4-35B in Magnitude (:10100)...'
+            $modelId = try { Get-MagnitudeModelId } catch { $null }
+            if (-not $modelId) { Append-Log '10100' 'No [providers.magnitude.tiers.fast] model in config\providers.toml.'; return }
+            Start-Process -FilePath $magExe -ArgumentList 'models','load',$modelId -WindowStyle Hidden
+            Append-Log '10100' "Loading $(($modelId -split '/')[-1]) in Magnitude (:10100)..."
         }
     })
 
@@ -150,7 +156,7 @@ try {
     $timer.Interval = [TimeSpan]::FromSeconds(2)
     $timer.Add_Tick({
         $script:PulseTick = -not $script:PulseTick
-        $ctrl['TxtHeartPulse'].Text = if ($script:PulseTick) { '[ ♥ ] LIVE' } else { '[ ♡ ] LIVE' }
+        $ctrl['TxtHeartPulse'].Text = if ($script:PulseTick) { "[ $([char]0x2665) ] LIVE" } else { "[ $([char]0x2661) ] LIVE" }
         if ($script:PendingAskJobId) {
             try {
                 $job = Invoke-RestMethod -Uri "$ApiBase/ask-status/$($script:PendingAskJobId)" -TimeoutSec 8
@@ -176,6 +182,7 @@ try {
         }
         try {
             $d = Invoke-RestMethod -Uri "$ApiBase/telemetry" -TimeoutSec 2
+            if ($null -eq $d.PSObject.Properties['ts']) { $ctrl['TxtHeartPulse'].Text = '[ ... ] :8771 WARMING'; return }
             $ctrl['TxtHeartClock'].Text  = [string]$d.ts
             $ctrl['TxtHeartIo'].Text     = "W:$($d.workers) | IO: $($d.io_mbs) MB/s"
             $ctrl['TxtCpu'].Text         = "$($d.cpu)%"; $ctrl['BarCpu'].Value = [double]$d.cpu
@@ -191,12 +198,12 @@ try {
                 $magModel  = [string]$d.magnitude.loaded_model
             }
             $shortModel = if ($magModel -match 'Qwen4-35B') { 'Qwen4-35B' } elseif ($magModel) { ($magModel -split '/')[-1] } else { 'IDLE' }
-            $ctrl['TxtOllamaModel'].Text = if ($magActive) { "Magnitude: $shortModel (:10100 ON)" } elseif ($magReach) { 'Magnitude: IDLE (:10100 READY)' } else { 'Magnitude: OFFLINE' }
+            $ctrl['TxtMagnitudeModel'].Text = if ($magActive) { "Magnitude: $shortModel (:10100 ON)" } elseif ($magReach) { 'Magnitude: IDLE (:10100 READY)' } else { 'Magnitude: OFFLINE' }
             $ctrl['TxtPower'].Text       = "$($d.power) | Wi-Fi: $($d.wifi)"
             $ctrl['TxtGate3001'].Text    = if ($d.gate_3001) { ':3001 UP' } else { ':3001 OFF' }
             $ctrl['TxtHyperV'].Text      = 'Hyper-V: E:\HyperV\VHDs'
-            if ($magActive) { $ctrl['BtnPort1339'].Content = '10100: QWEN4 ON'; $ctrl['BtnPort1339'].Background = $bc.ConvertFromString('#7E22CE') }
-            else { $ctrl['BtnPort1339'].Content = '10100: IDLE'; $ctrl['BtnPort1339'].Background = $bc.ConvertFromString('#334155') }
+            if ($magActive) { $ctrl['BtnMagnitude10100'].Content = '10100: ON'; $ctrl['BtnMagnitude10100'].Background = $bc.ConvertFromString('#7E22CE') }
+            else { $ctrl['BtnMagnitude10100'].Content = '10100: IDLE'; $ctrl['BtnMagnitude10100'].Background = $bc.ConvertFromString('#334155') }
             if ($null -ne $d.fleet) {
                 $ctrl['DotA56'].Fill = $bc.ConvertFromString($(if ($d.fleet.a56.up) { '#22C55E' } else { '#EF4444' }))
                 $ctrl['DotS22'].Fill = $bc.ConvertFromString($(if ($d.fleet.s22u.up) { '#22C55E' } else { '#EF4444' }))
@@ -207,7 +214,7 @@ try {
                 $ctrl['TxtApprovalDesc'].Text  = [string]$d.pending_approval.desc
                 $ctrl['PanelApproval'].Visibility = 'Visible'
             } else { $ctrl['PanelApproval'].Visibility = 'Collapsed' }
-        } catch { $ctrl['TxtHeartPulse'].Text = '[ ! ] ENGINE' }
+        } catch { $ctrl['TxtHeartPulse'].Text = '[ ! ] :8771 OFFLINE' }
     })
 
     $win.Add_ContentRendered({
