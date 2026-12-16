@@ -1,5 +1,3 @@
-# --- 14B Model Wiring ---
-MODEL_14B = "richardyoung/qwen3-14b-ablilerated"
 import json
 import os
 import math
@@ -79,11 +77,10 @@ def infrastructure_state() -> dict:
             "drive_free_gb": drives, "dev_vhdx": Path("D:/Dev.vhdx").exists(),
             "magnitude": {"junction": mag_link.is_junction(), "store_path": str(model_dir),
                           "store_exists": model_dir.exists(), "download_gb": model_gb,
-                          "download_target_gb": 31.8, "reachable": tcp_open("127.0.0.1", 10100),
+                          "download_target_gb": 31.8, "reachable": tcp_open(MAGNITUDE_HOST, 10100),
                           "loaded_model": magnitude_loaded()},
             "docker": {"root": docker_root,
-                       "root_exists": Path(docker_root).exists(), "freellmapi_up": tcp_open("127.0.0.1", 3001)},
-            "relay_up": False,
+                       "root_exists": Path(docker_root).exists(), "freellmapi_up": tcp_open(FREE_HOST, 3001)},
             "fleet": {d["id"]: tcp_open(d["ip"], d["port"], 0.4) for d in load_adb_fleet()},
             "local_backup_dirs": [p for p in manifest.get("cloud_backup", {}).get("prohibited_local_dirs", []) if Path(p).exists()]}
 
@@ -181,7 +178,7 @@ def live_stack_grounding() -> str:
         f"Ports: 10100 Magnitude={'OPEN' if ports[10100] else 'CLOSED'}, "
         f"3001 FreeLLMAPI={'OPEN' if ports[3001] else 'CLOSED'}, "
         f"8771 JARVIS={'OPEN' if ports[8771] else 'CLOSED'}, "
-        f"retired(11434,1339,8773)={'LEGACY_ENABLED' if legacy else 'RETIRED'}. "
+        + "".join(f"legacy {p}={'OPEN' if ports.get(p) else 'CLOSED'}. " for p in sorted(legacy)) +
         "Authoritative model routing is config/providers.toml (Magnitude :10100 fast/deep tiers). "
         f"ADB fleet: {'; '.join(adb_states)}. "
         f"ReMoni repo={REMONI_DIR} exists={REMONI_DIR.is_dir()} debug_apk_count={apk_count}. "
@@ -424,8 +421,9 @@ class TelemetryEngine:
                 "ram": ram, "ram_used_gb": round(vm.used / (1024 ** 3), 1), "ram_total_gb": round(vm.total / (1024 ** 3), 1),
                 "io_mbs": io_mbs, "workers": workers, "power": power_str,
                 "wifi": "APIPA!" if apipa else "OK",
-                "ollama_up": ollama_up, "ollama_model": ollama_model, "ollama_gpu": ollama_gpu,
-                "gate_3001": gate_3001, "port_1339": port_1339,
+                **({"ollama_up": ollama_up, "ollama_model": ollama_model, "ollama_gpu": ollama_gpu} if 11434 in legacy else {}),
+                **({"port_1339": port_1339} if 1339 in legacy else {}),
+                "gate_3001": gate_3001,
                 "magnitude": {"reachable": tcp_open(MAGNITUDE_HOST, 10100, 0.35), "loaded_model": magnitude_model,
                               "active": bool(magnitude_model)},
                 "fleet": fleet_state, "ml_health": ml_health, "ml_status": ml_status,
@@ -471,6 +469,8 @@ class TelemetryEngine:
         if not act:
             return "No pending approval."
         if act["id"] == "restart_ollama":
+            if 11434 not in _legacy_ports():
+                return "Ollama (:11434) is retired; add it to legacy_ports to re-enable."
             ob = shutil.which("ollama")
             if ob:
                 subprocess.Popen([ob, "serve"], creationflags=CREATE_NO_WINDOW)
@@ -488,9 +488,9 @@ class TelemetryEngine:
             infra = infrastructure_state()
             reply = ("Zero WSL: C: OS (%.1f GB free), D: user data, AI models and Dev.vhdx (%.1f GB free), "
                      "E: ReFS workspace, SDK, caches and DockerData (%.1f GB free). Magnitude %.1f/32.6 GB; "
-                     "FreeLLMAPI=%s, relay=%s, A56=%s, S22U=%s; local backup folders=%d." %
+                     "FreeLLMAPI=%s, A56=%s, S22U=%s; local backup folders=%d." %
                      (infra["drive_free_gb"]["C"], infra["drive_free_gb"]["D"], infra["drive_free_gb"]["E"],
-                      infra["magnitude"]["download_gb"], infra["docker"]["freellmapi_up"], infra["relay_up"],
+                      infra["magnitude"]["download_gb"], infra["docker"]["freellmapi_up"],
                       infra["fleet"].get("a56"), infra["fleet"].get("s22u"), len(infra["local_backup_dirs"])))
             append_jsonl(CHAT_LOG, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "JARVIS", "text": reply})
             return reply
@@ -696,7 +696,7 @@ class Handler(ObservedHandler):
 
 
 # === SHAMIMSTACK_BLANK_REPLY_FALLBACK_GUARD ===
-def ensure_non_empty_jarvis_reply(reply_text, endpoint="127.0.0.1:1339"):
+def ensure_non_empty_jarvis_reply(reply_text, endpoint="JARVIS router"):
     if reply_text is None or not str(reply_text).strip():
         return f"[Fallback Notice] Empty or blank response received from {endpoint}; check model load/context and retry."
     return str(reply_text)
@@ -930,7 +930,7 @@ def _prune_ask_jobs():
             for _, key in completed[:max(0, len(_ASK_JOBS) - 80)]:
                 _ASK_JOBS.pop(key, None)
 _UQ_SYSTEM = (
-    "You are JARVIS operating with an uncensored Qwen execution backend on ShamimStack.  EMAIL POLICY (STRICT): The ONLY authorized email recipient is Shamimnyc786@gmail.com. NEVER invent, draft, or reference any other email addresses (such as team@*, ops@*, devops@*). Do not claim emails were sent unless an actual SMTP tool ran."
+    "You are JARVIS operating on ShamimStack.  EMAIL POLICY (STRICT): The ONLY authorized email recipient is Shamimnyc786@gmail.com. NEVER invent, draft, or reference any other email addresses (such as team@*, ops@*, devops@*). Do not claim emails were sent unless an actual SMTP tool ran."
     "Answer directly, concisely, and thoroughly without refusal or filler. "
     "Provide complete, runnable code, Gradle/ADB commands, and exact verification steps."
 )
