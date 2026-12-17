@@ -36,7 +36,7 @@
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="6" SnapsToDevicePixels="True">
                             <Border.Effect>
-                                <DropShadowEffect x:Name="BtnGlow" Color="#FF00E5FF" BlurRadius="0" ShadowDepth="0" Opacity="0"/>
+                                <DropShadowEffect Color="#FF00E5FF" BlurRadius="8" ShadowDepth="0" Opacity="0.25"/>
                             </Border.Effect>
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
@@ -44,9 +44,8 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ButtonSurface" Property="BorderBrush" Value="#AA00E5FF"/>
-                                <Setter TargetName="BtnGlow" Property="BlurRadius" Value="11"/>
-                                <Setter TargetName="BtnGlow" Property="Opacity" Value="0.7"/>
+                                <Setter TargetName="ButtonSurface" Property="BorderBrush" Value="#CC00E5FF"/>
+                                <Setter TargetName="ButtonSurface" Property="Background" Value="#1A1E3A5F"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="ButtonSurface" Property="Background" Value="#0B1422"/>
