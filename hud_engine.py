@@ -1,10 +1,18 @@
+# PATCH_NO_CONSOLE_POPUP
+import subprocess as _sp, sys as _sys
+if _sys.platform == "win32":
+    _orig_popen_init = _sp.Popen.__init__
+    def _no_window_popen_init(self, *args, **kwargs):
+        kwargs["creationflags"] = kwargs.get("creationflags", 0) | _sp.CREATE_NO_WINDOW
+        return _orig_popen_init(self, *args, **kwargs)
+    _sp.Popen.__init__ = _no_window_popen_init
 import json
 import os
 import math
 import re
 import tempfile
 from local_delegate import provider_config
-from local_delegate import magnitude_loaded
+from local_delegate import MAGNITUDE_STATUS
 from stack_runtime import ROOT, Diagnostics, ObservedHandler, authorized, migrate_native_state
 import shutil
 import socket
@@ -39,11 +47,10 @@ AUDIT_LOG = BASE_DIR / "heal_audit.jsonl"
 CHAT_LOG = BASE_DIR / "jarvis_chat_history.jsonl"
 HOST = "127.0.0.1" if os.name == "nt" else (os.getenv("HOST") or "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8771"))
-_providers = provider_config({})
+_providers = provider_config({}, include_retired=True)
 OLLAMA_URL = _providers["ollama11434Url"].removesuffix("/api/chat")
 LLAMA_HOST = urlsplit(_providers["uncensored1339Url"]).hostname
 FREE_HOST = urlsplit(_providers["freeLlm3001Url"]).hostname
-MAGNITUDE_HOST = urlsplit(_providers["magnitudeUrl"]).hostname
 from local_delegate import load_routing as _load_routing
 
 def _legacy_ports() -> set[int]:
@@ -62,10 +69,6 @@ def infrastructure_state() -> dict:
             drives[letter] = round(shutil.disk_usage(f"{letter}:/").free / 1024**3, 1)
         except OSError:
             drives[letter] = None
-    mag_link = HOME / ".magnitude/models"
-    model_candidates = [mag_link, Path("D:/.magnitude/models"), Path("D:/MagnitudeModels")]
-    model_dir = next((p.resolve() for p in model_candidates if p.exists()), Path("D:/MagnitudeModels"))
-    model_gb = round(sum(p.stat().st_size for p in model_dir.rglob("*") if p.is_file()) / 1024**3, 1) if model_dir.exists() else 0.0
     docker_root = manifest.get("virtualization", {}).get("docker_data_root")
     try:
         dcfg = json.loads((HOME / "AppData/Roaming/Docker/settings-store.json").read_text(encoding="utf-8"))
@@ -75,10 +78,7 @@ def infrastructure_state() -> dict:
     docker_root = docker_root or "E:/HyperV/VHDs"
     return {"manifest": str(MANIFEST_PATH), "wsl_enabled": manifest.get("wsl_enabled"),
             "drive_free_gb": drives, "dev_vhdx": Path("D:/Dev.vhdx").exists(),
-            "magnitude": {"junction": mag_link.is_junction(), "store_path": str(model_dir),
-                          "store_exists": model_dir.exists(), "download_gb": model_gb,
-                          "download_target_gb": 31.8, "reachable": tcp_open(MAGNITUDE_HOST, 10100),
-                          "loaded_model": magnitude_loaded()},
+            "magnitude": dict(MAGNITUDE_STATUS),
             "docker": {"root": docker_root,
                        "root_exists": Path(docker_root).exists(), "freellmapi_up": tcp_open(FREE_HOST, 3001)},
             "fleet": {d["id"]: tcp_open(d["ip"], d["port"], 0.4) for d in load_adb_fleet()},
@@ -143,12 +143,14 @@ def live_stack_grounding() -> str:
     """Build a short, current Windows-native grounding block for every JARVIS ask."""
     legacy = _legacy_ports()
     ports = {
-        10100: tcp_open(MAGNITUDE_HOST, 10100),
         3001: tcp_open(FREE_HOST, 3001),
         8771: tcp_open("127.0.0.1", 8771),
+        18789: tcp_open("127.0.0.1", 18789),
         11434: tcp_open("127.0.0.1", 11434) if 11434 in legacy else False,
         1339: tcp_open(LLAMA_HOST, 1339) if 1339 in legacy else False,
     }
+    for p in legacy - ports.keys():
+        ports[p] = tcp_open("127.0.0.1", p)
     fleet = load_adb_fleet()
     adb_states = []
     adb = find_adb()
@@ -175,11 +177,11 @@ def live_stack_grounding() -> str:
         "Host DESKTOP-51I58LG, Windows 11, PowerShell 7.7.1, AMD Ryzen 7 PRO 7840U, "
         "Radeon 780M Vulkan. Use Windows PowerShell commands only; never suggest nvidia-smi, "
         "lsof, Linux shell commands, or NVIDIA/ROCm tooling. "
-        f"Ports: 10100 Magnitude={'OPEN' if ports[10100] else 'CLOSED'}, "
-        f"3001 FreeLLMAPI={'OPEN' if ports[3001] else 'CLOSED'}, "
+        f"Ports: 3001 FreeLLMAPI={'OPEN' if ports[3001] else 'CLOSED'}, "
         f"8771 JARVIS={'OPEN' if ports[8771] else 'CLOSED'}, "
+        f"18789 OpenClaw={'OPEN' if ports.get(18789) else 'CLOSED'}, "
         + "".join(f"legacy {p}={'OPEN' if ports.get(p) else 'CLOSED'}. " for p in sorted(legacy)) +
-        "Authoritative model routing is config/providers.toml (Magnitude :10100 fast/deep tiers). "
+        "Sole inference backend is FreeLLMAPI :3001 (config/providers.toml); Magnitude :10100 is retired. "
         f"ADB fleet: {'; '.join(adb_states)}. "
         f"ReMoni repo={REMONI_DIR} exists={REMONI_DIR.is_dir()} debug_apk_count={apk_count}. "
         f"Infrastructure manifest and live drift: {json.dumps(infrastructure_state(), ensure_ascii=False)}. "
@@ -372,8 +374,8 @@ class TelemetryEngine:
         legacy = _legacy_ports()
         ollama_up, ollama_model, ollama_gpu = self._check_ollama()
         gate_3001 = tcp_open(FREE_HOST, 3001, 0.35)
+        openclaw_18789 = tcp_open("127.0.0.1", 18789, 0.35)
         port_1339 = tcp_open(LLAMA_HOST, 1339, 0.35) if 1339 in legacy else False
-        magnitude_model = magnitude_loaded()
         apipa = self._check_apipa()
 
         fleet_state = {}
@@ -384,7 +386,7 @@ class TelemetryEngine:
                 "up": tcp_open(dev["ip"], dev["port"], 0.4),
             }
 
-        gpu_est = round(min(100.0, (cpu * 0.45) + (28.0 if bool(magnitude_model) or (ollama_model not in ("IDLE", "RETIRED", "OFFLINE") and ollama_up) or port_1339 else 4.0)), 1)
+        gpu_est = round(min(100.0, (cpu * 0.45) + (28.0 if (ollama_model not in ("IDLE", "RETIRED", "OFFLINE") and ollama_up) or port_1339 else 4.0)), 1)
         vec = [cpu, ram, gpu_est, io_mbs, float(workers)]
         ml_health, ml_status = self._score_sample(vec)
 
@@ -424,8 +426,8 @@ class TelemetryEngine:
                 **({"ollama_up": ollama_up, "ollama_model": ollama_model, "ollama_gpu": ollama_gpu} if 11434 in legacy else {}),
                 **({"port_1339": port_1339} if 1339 in legacy else {}),
                 "gate_3001": gate_3001,
-                "magnitude": {"reachable": tcp_open(MAGNITUDE_HOST, 10100, 0.35), "loaded_model": magnitude_model,
-                              "active": bool(magnitude_model)},
+                "openclaw_18789": openclaw_18789,
+                "magnitude": dict(MAGNITUDE_STATUS),
                 "fleet": fleet_state, "ml_health": ml_health, "ml_status": ml_status,
                 "ml_samples": len(self.window), "auto_heal": self.auto_heal_enabled,
                 "pending_approval": self.pending_approval,
@@ -435,7 +437,6 @@ class TelemetryEngine:
         infrastructure_state()
         legacy = _legacy_ports()
         parts = [
-            f"Magnitude(:10100)={'ACTIVE' if magnitude_loaded() else 'READY/NO_MODEL'}",
             f"FreeLLM(:3001)={'UP' if tcp_open(FREE_HOST, 3001, 0.4) else 'DOWN'}",
         ]
         if 11434 in legacy:
@@ -444,18 +445,27 @@ class TelemetryEngine:
         if 1339 in legacy:
             parts.append(f":1339={'ACTIVE' if tcp_open(LLAMA_HOST, 1339, 0.35) else 'FREE'}")
         adb_bin = find_adb()
+        adb_devices_txt = ""
+        if adb_bin:
+            try:
+                adb_devices_txt = subprocess.check_output(
+                    [adb_bin, "devices"], stderr=subprocess.STDOUT, timeout=4, creationflags=CREATE_NO_WINDOW
+                ).decode("utf-8", errors="ignore")
+            except Exception:
+                adb_devices_txt = ""
         adb_notes = []
         for dev in load_adb_fleet():
             tgt = f"{dev['ip']}:{dev['port']}"
-            if tcp_open(dev["ip"], dev["port"], 0.55):
+            already_up = any(ln.strip().startswith(tgt) and ln.strip().endswith("\tdevice") for ln in adb_devices_txt.splitlines())
+            if already_up or tcp_open(dev["ip"], dev["port"], 1.8):
                 if adb_bin:
                     try:
                         out = subprocess.check_output(
-                            [adb_bin, "connect", tgt], stderr=subprocess.STDOUT, timeout=4, creationflags=CREATE_NO_WINDOW
+                            [adb_bin, "connect", tgt], stderr=subprocess.STDOUT, timeout=6, creationflags=CREATE_NO_WINDOW
                         ).decode("utf-8", errors="ignore").strip()
                         adb_notes.append(f"{dev['name']}: {out}")
                     except Exception as e:
-                        adb_notes.append(f"{dev['name']}: adb err ({e})")
+                        adb_notes.append(f"{dev['name']}: {'connected' if already_up else f'adb err ({e})'}")
                 else:
                     adb_notes.append(f"{dev['name']}: tcp=UP")
             else:
@@ -487,18 +497,37 @@ class TelemetryEngine:
         if "zero-wsl" in prompt.lower() and ("three-drive" in prompt.lower() or "3-drive" in prompt.lower()):
             infra = infrastructure_state()
             reply = ("Zero WSL: C: OS (%.1f GB free), D: user data, AI models and Dev.vhdx (%.1f GB free), "
-                     "E: ReFS workspace, SDK, caches and DockerData (%.1f GB free). Magnitude %.1f/32.6 GB; "
+                     "E: ReFS workspace, SDK, caches and DockerData (%.1f GB free). Magnitude retired; "
                      "FreeLLMAPI=%s, A56=%s, S22U=%s; local backup folders=%d." %
                      (infra["drive_free_gb"]["C"], infra["drive_free_gb"]["D"], infra["drive_free_gb"]["E"],
-                      infra["magnitude"]["download_gb"], infra["docker"]["freellmapi_up"],
+                      infra["docker"]["freellmapi_up"],
                       infra["fleet"].get("a56"), infra["fleet"].get("s22u"), len(infra["local_backup_dirs"])))
+            append_jsonl(CHAT_LOG, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "JARVIS", "text": reply})
+            return reply
+        import jarvis_opencode
+        reply = jarvis_opencode.command(prompt)
+        if reply is not None:
+            append_jsonl(CHAT_LOG, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "JARVIS", "text": reply})
+            return reply
+        low = prompt.lower()
+        pwsh_bin = shutil.which("pwsh")
+        a56_script = REMONI_DIR / "tools" / "Invoke-TranscribeA56Audio.ps1"
+        if pwsh_bin and a56_script.exists() and any(k in low for k in ("transcribe", "trancribe")) and any(k in low for k in ("a56", "host", "audio", "clip")):
+            try:
+                out = subprocess.check_output(
+                    [pwsh_bin, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(a56_script), "-MaxClips", "4"],
+                    stderr=subprocess.STDOUT, timeout=75, creationflags=CREATE_NO_WINDOW,
+                ).decode("utf-8", errors="ignore").strip()
+                reply = out or "A56 audio transcription completed with empty output."
+            except Exception as exc:
+                reply = f"A56 audio transcription error: {exc}"
             append_jsonl(CHAT_LOG, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "JARVIS", "text": reply})
             return reply
         s = self.snapshot
         sys_ctx = (
             f"You are Jarvis, Shamim's local workstation agent on ThinkPad P16s (Ryzen 7840U/780M).  EMAIL POLICY (STRICT): The ONLY authorized email recipient is Shamimnyc786@gmail.com. NEVER invent, draft, or reference any other email addresses (such as team@*, ops@*, devops@*). Do not claim emails were sent unless an actual SMTP tool ran."
             f"Live telemetry: CPU {s.get('cpu')}%, RAM {s.get('ram')}%, ML {s.get('ml_status')} ({s.get('ml_health')}), "
-            f"Magnitude {((s.get('magnitude') or {}).get('loaded_model') or 'IDLE')}. Be concise and direct.\n"
+            "Inference backend: FreeLLMAPI :3001. Be concise and direct.\n"
             + live_stack_grounding()
         )
         reply = sanitize_windows_grounding_reply(ensure_non_empty_jarvis_reply(ask_jarvis(prompt, system_prompt=sys_ctx)))
@@ -562,7 +591,7 @@ class Handler(ObservedHandler):
             })
         elif self.path == "/health":
             self._send(200, {"ok": True, "ml_status": engine.ml_status, "ml_samples": len(engine.window), "ml_health": engine.ml_health,
-                             "magnitude": {"loaded_model": magnitude_loaded(), "active": bool(magnitude_loaded())}})
+                             "magnitude": dict(MAGNITUDE_STATUS)})
         elif self.path == "/state":
             with engine.lock:
                 self._send(200, dict(engine.snapshot or {}, infrastructure=infrastructure_state()))
@@ -623,7 +652,8 @@ class Handler(ObservedHandler):
                 return self._send(403, {"ok": False, "error": "control token required"})
         prompt_key = " ".join(str(body.get("prompt", "")).lower().split()).strip(" .!?")
         if self.path in ("/ask", "/ask-sync", "/ask-async") and (
-            prompt_key in {"adb reconnect", "fix fleet", "deploy remoni"} or
+            prompt_key in {"adb reconnect", "fix fleet", "deploy remoni", "apply", "discard", "go"} or
+            re.match(r"(?:run|do)\s*:", prompt_key) or
             re.fullmatch(r"back\s*up\s+system|run\s+backup|backup\s+now", prompt_key)
         ) and not authorized(self.headers):
             return self._send(403, {"ok": False, "error": "control token required"})
@@ -792,7 +822,9 @@ def _jg_tcp_open(port, timeout=0.6):
         return False
 
 def _jg_live_telemetry_snapshot(cfg):
-    ports = cfg.get("ports") or ([8771, 10100, 3001] + sorted(_legacy_ports()))
+    legacy = _legacy_ports()
+    ports = cfg.get("ports") or ([8771, 3001] + sorted(legacy))
+    ports = [p for p in ports if int(p) not in {10100, 11434, 1339, 8773, 31415, 2375} - legacy]
     port_status = {str(p): _jg_tcp_open(p) for p in ports}
     adb_lines = []
     adb_bin = _jg_shutil.which("adb")
@@ -873,6 +905,9 @@ def ask_jarvis(prompt, *args, **kwargs):
     _ss_direct = _ss_handle_direct_command(prompt)  # [SHAMIMSTACK_DIRECT_CMD_HOOK]
     if _ss_direct is not None: return _ss_direct  # [SHAMIMSTACK_DIRECT_CMD_HOOK]
     sys_p = kwargs.get("system_prompt") or "You are JARVIS, Shamim's gold-standard engineering assistant for ShamimStack and ReMoni. Be accurate, concise, and grounded in real tool/telemetry outputs; never fabricate logs, files, or states. EMAIL POLICY (STRICT): The ONLY authorized email recipient is Shamimnyc786@gmail.com. NEVER invent, draft, or reference any other email addresses (such as team@*, ops@*, devops@*). Do not claim emails were sent unless an actual SMTP tool ran."
+    import jarvis_opencode
+    _oc_reply = jarvis_opencode.chat(prompt, sys_p)
+    if _oc_reply: return _oc_reply
     return str(ask_jarvis_gold(prompt, system_prompt=sys_p).get("reply") or "")
 # === SHAMIMSTACK_GOLD_JARVIS_END ===
 
@@ -1003,7 +1038,7 @@ def _uq_chat_freellm(prompt: str, system_prompt: str | None = None, timeout: int
         "max_tokens": 2048,
         "temperature": 0.2,
     }
-    key = _uq_os.environ.get("FREELLMAPI_KEY", "").strip()
+    key = _uq_os.environ.get(_load_routing()["freellmapi_key_env"], "").strip()
     headers = {"Authorization": "Bearer " + key} if key else None
     data = _jg_post_json(endpoint, payload, headers=headers, timeout=timeout)
     return _jg_extract_text(data).strip()
@@ -1227,6 +1262,9 @@ def operator_status(command):
     for serial, model, module, name, package, digest in roles:
         apk = root / module / "build/outputs/apk/debug" / name
         if command == "deploy remoni":
+            if model == "SM-A566B":
+                rows.append(f"{serial} skipped: {package} on the Galaxy A56 is Test DPC-protected")
+                continue
             if run(adb, "-s", serial, "shell", "getprop", "ro.product.model") != model:
                 raise ValueError("device mismatch")
             with apk.open("rb") as stream:
@@ -1266,4 +1304,12 @@ if __name__ == "__main__":
          "gate4-hud-crash.log", "agent-launch.log"))])
     engine = TelemetryEngine()
     threading.Thread(target=loop_poller, daemon=True).start()
+    import session_continuity
+    session_continuity.install(engine, DIAGNOSTICS.error, lambda text: append_jsonl(CHAT_LOG, {
+        "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "RESUME", "text": text}))
+    threading.Thread(target=session_continuity.heartbeat, name="auto-resume-heartbeat", daemon=True,
+                     args=(engine, load_adb_fleet, find_adb, tcp_open, FREE_HOST,
+                           DIAGNOSTICS.error, engine._log_heal)).start()
     HUD_SERVER.serve_forever()
+
+

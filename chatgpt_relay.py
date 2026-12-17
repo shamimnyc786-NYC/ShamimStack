@@ -6,6 +6,7 @@ import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from local_delegate import load_routing
 from stack_runtime import ROOT, Diagnostics, ObservedHandler, authorized, migrate_native_state
 
 RELAY_HOST = "127.0.0.1"
@@ -66,7 +67,8 @@ def _forward_to_chatgpt(payload: dict) -> dict:
     free_key = os.environ.get("FREELLMAPI_API_KEY", "").strip()
     if free_key:
         routes.append((os.environ.get("FREELLMAPI_BASE_URL", "http://127.0.0.1:3001/v1"), free_key, (payload.get("model") or "auto")))
-    routes.append(("http://127.0.0.1:11434/v1", "ollama", (payload.get("local_model") or "qwen35-9b-32k:latest")))
+    if 11434 in load_routing()["legacy_ports"]:
+        routes.append(("http://127.0.0.1:11434/v1", "ollama", (payload.get("local_model") or "qwen35-9b-32k:latest")))
 
     errors = []
     for base_url, key, model in routes:
@@ -134,7 +136,7 @@ class RelayHandler(ObservedHandler):
                 "port": RELAY_PORT,
                 "has_openai_key": bool(os.environ.get("OPENAI_API_KEY", "").strip()),
                 "has_freellmapi_key": bool(os.environ.get("FREELLMAPI_API_KEY", "").strip()),
-                "local_fallback": "http://127.0.0.1:11434/v1",
+                "local_fallback": "http://127.0.0.1:11434/v1" if 11434 in load_routing()["legacy_ports"] else None,
             })
             return
         self._send_json(404, {"ok": False, "error": "Not found"})

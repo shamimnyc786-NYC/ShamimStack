@@ -11,11 +11,13 @@ $CrashLog     = Join-Path $StateDir 'gate4-hud-crash.log'
 $XamlPath     = Join-Path $StackDir 'ShamimStack-HUD.xaml'
 $ChkPs1       = Join-Path $ToolsDir 'ShamimStack-MasterChecklist.ps1'
 $ProvidersToml = Join-Path $StackDir 'config\providers.toml'
-function Get-MagnitudeModelId {
+function Get-ProviderModelId([string]$Tier) {
     $text = [IO.File]::ReadAllText($ProvidersToml)
-    $m = [regex]::Match($text, '(?ms)^\[providers\.magnitude\.tiers\.fast\][^\[]*?^model\s*=\s*"([^"]+)"')
+    $m = [regex]::Match($text, '(?ms)^\[providers\.' + [regex]::Escape($Tier) + '\][^\[]*?^model\s*=\s*"([^"]+)"')
     if ($m.Success) { $m.Groups[1].Value } else { $null }
 }
+$FreeLlmModel = try { Get-ProviderModelId 'freellmapi.tiers.auto' } catch { $null }
+$FreeLlmLabel = if ($FreeLlmModel) { ":3001 ($FreeLlmModel)" } else { ':3001' }
 $ApiBase      = 'http://127.0.0.1:8771'
 $script:ApprovalBody = '{}'
 function Get-JarvisControlHeaders {
@@ -39,8 +41,8 @@ try {
     foreach ($n in @(
         'PanelFull','PanelOrb','BtnChecklist','BtnPin','BtnOrbMode','BtnTray','BtnClose',
         'TxtHeartPulse','TxtHeartClock','TxtHeartIo','TxtCpu','BarCpu','TxtGpu','BarGpu',
-        'TxtRam','BarRam','TxtMlLabel','TxtMl','BarMl','TxtMagnitudeModel','TxtPower',
-        'DotA56','DotS22','TxtGate3001','TxtHyperV','BtnSyncWires','BtnMagnitude10100','BtnHealToggle',
+        'TxtRam','BarRam','TxtMlLabel','TxtMl','BarMl','TxtBackend','TxtPower',
+        'DotA56','DotS22','TxtGate3001','TxtHyperV','BtnSyncWires','BtnHealToggle',
         'PanelApproval','BtnApprove','BtnDismiss','TxtApprovalTitle','TxtApprovalDesc',
         'BtnCopy','TxtJarvisReply','TxtPrompt','BtnAsk','TxtOrbStat'
     )) { $ctrl[$n] = $win.FindName($n) }
@@ -96,21 +98,6 @@ try {
         try { $null = Invoke-RestMethod -Uri "$ApiBase/dismiss" -Method Post -Headers (Get-JarvisControlHeaders) -Body $script:ApprovalBody -ContentType 'application/json' -TimeoutSec 3 } catch {}
         $ctrl['PanelApproval'].Visibility = 'Collapsed'
     })
-    $ctrl['BtnMagnitude10100'].Add_Click({
-        $magCmd = Get-Command magnitude -ErrorAction SilentlyContinue
-        $magExe = if ($null -ne $magCmd) { $magCmd.Source } else { Join-Path $env:LOCALAPPDATA 'Programs\Magnitude CLI\magnitude.exe' }
-        if (-not (Test-Path -LiteralPath $magExe)) { Append-Log '10100' 'magnitude.exe not found.'; return }
-        if ([string]$ctrl['BtnMagnitude10100'].Content -like '*ON*') {
-            Start-Process -FilePath $magExe -ArgumentList 'models','stop' -WindowStyle Hidden
-            Append-Log '10100' 'Unloading Magnitude model to free unified RAM...'
-        } else {
-            $modelId = try { Get-MagnitudeModelId } catch { $null }
-            if (-not $modelId) { Append-Log '10100' 'No [providers.magnitude.tiers.fast] model in config\providers.toml.'; return }
-            Start-Process -FilePath $magExe -ArgumentList 'models','load',$modelId -WindowStyle Hidden
-            Append-Log '10100' "Loading $(($modelId -split '/')[-1]) in Magnitude (:10100)..."
-        }
-    })
-
     function Send-Prompt {
         $p = $ctrl['TxtPrompt'].Text.Trim()
         if (-not $p) { return }
@@ -151,11 +138,23 @@ try {
     $ctrl['BtnClose'].Add_Click({ $tray.Visible = $false; $tray.Dispose(); $win.Close() })
 
     $script:PulseTick = $false
+    $script:HistoryLoaded = $false
+    function Restore-History {
+        try {
+            $res = Invoke-RestMethod -Uri "$ApiBase/history" -TimeoutSec 2
+            $past = (@(foreach ($it in @($res.items)) { "[$($it.ts)] $($it.role): $($it.text)" }) -join "`r`n`r`n")
+            $now = $ctrl['TxtJarvisReply'].Text
+            $ctrl['TxtJarvisReply'].Text = if ([string]::IsNullOrWhiteSpace($now)) { $past } else { "$past`r`n`r`n$now" }
+            $ctrl['TxtJarvisReply'].ScrollToEnd()
+            $script:HistoryLoaded = $true
+        } catch {}
+    }
     $bc = [System.Windows.Media.BrushConverter]::new()
     $timer = New-Object System.Windows.Threading.DispatcherTimer
     $timer.Interval = [TimeSpan]::FromSeconds(2)
     $timer.Add_Tick({
         $script:PulseTick = -not $script:PulseTick
+        if (-not $script:HistoryLoaded) { Restore-History }
         $ctrl['TxtHeartPulse'].Text = if ($script:PulseTick) { "[ $([char]0x2665) ] LIVE" } else { "[ $([char]0x2661) ] LIVE" }
         if ($script:PendingAskJobId) {
             try {
@@ -191,19 +190,11 @@ try {
             $ctrl['TxtMl'].Text          = "$($d.ml_health)"; $ctrl['BarMl'].Value = [double]$d.ml_health
             $ctrl['TxtMlLabel'].Text     = "ML $($d.ml_status)"
             $ctrl['TxtOrbStat'].Text     = "$($d.cpu)% | $($d.ml_health)"
-            $magActive = $false; $magReach = $false; $magModel = ''
-            if ($null -ne $d.PSObject.Properties['magnitude'] -and $null -ne $d.magnitude) {
-                $magActive = [bool]$d.magnitude.active
-                $magReach  = [bool]$d.magnitude.reachable
-                $magModel  = [string]$d.magnitude.loaded_model
-            }
-            $shortModel = if ($magModel -match 'Qwen4-35B') { 'Qwen4-35B' } elseif ($magModel) { ($magModel -split '/')[-1] } else { 'IDLE' }
-            $ctrl['TxtMagnitudeModel'].Text = if ($magActive) { "Magnitude: $shortModel (:10100 ON)" } elseif ($magReach) { 'Magnitude: IDLE (:10100 READY)' } else { 'Magnitude: OFFLINE' }
+            $ctrl['TxtBackend'].Text = if ($d.gate_3001) { ':8771 UP | FreeLLMAPI :3001 UP' } else { ':8771 UP | FreeLLMAPI :3001 OFF' }
             $ctrl['TxtPower'].Text       = "$($d.power) | Wi-Fi: $($d.wifi)"
-            $ctrl['TxtGate3001'].Text    = if ($d.gate_3001) { ':3001 UP' } else { ':3001 OFF' }
+            $ctrl['TxtGate3001'].Text    = if ($d.gate_3001) { "$FreeLlmLabel UP" } else { "$FreeLlmLabel OFF" }
+            $ctrl['TxtAudioStatus'].Text = if ($d.gate_3001) { 'FreeLLMAPI Whisper :3001 audio OK' } else { 'FreeLLMAPI :3001 audio OFF' }
             $ctrl['TxtHyperV'].Text      = 'Hyper-V: E:\HyperV\VHDs'
-            if ($magActive) { $ctrl['BtnMagnitude10100'].Content = '10100: ON'; $ctrl['BtnMagnitude10100'].Background = $bc.ConvertFromString('#7E22CE') }
-            else { $ctrl['BtnMagnitude10100'].Content = '10100: IDLE'; $ctrl['BtnMagnitude10100'].Background = $bc.ConvertFromString('#334155') }
             if ($null -ne $d.fleet) {
                 $ctrl['DotA56'].Fill = $bc.ConvertFromString($(if ($d.fleet.a56.up) { '#22C55E' } else { '#EF4444' }))
                 $ctrl['DotS22'].Fill = $bc.ConvertFromString($(if ($d.fleet.s22u.up) { '#22C55E' } else { '#EF4444' }))
@@ -218,11 +209,7 @@ try {
     })
 
     $win.Add_ContentRendered({
-        try {
-            $res = Invoke-RestMethod -Uri "$ApiBase/history" -TimeoutSec 2
-            $ctrl['TxtJarvisReply'].Text = (@(foreach ($it in @($res.items)) { "[$($it.ts)] $($it.role): $($it.text)" }) -join "`r`n`r`n")
-            $ctrl['TxtJarvisReply'].ScrollToEnd()
-        } catch {}
+        Restore-History
         $timer.Start()
     })
     $null = $win.ShowDialog()
