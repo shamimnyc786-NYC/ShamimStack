@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Jarvis Remote</string>
+    <string name="send">Send</string>
+    <string name="settings">Settings</string>
+    <string name="hint">Message Jarvis</string>
+    <string name="url_hint">Server URL (https://name.tailnet.ts.net)</string>
+    <string name="token_hint">Bearer token (optional)</string>
+    <string name="save">Save</string>
+</resources>
