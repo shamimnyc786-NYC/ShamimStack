@@ -42,7 +42,7 @@ try {
         'PanelFull','PanelOrb','BtnChecklist','BtnPin','BtnOrbMode','BtnTray','BtnClose',
         'TxtHeartPulse','TxtHeartClock','TxtHeartIo','TxtCpu','BarCpu','TxtGpu','BarGpu',
         'TxtRam','BarRam','TxtMlLabel','TxtMl','BarMl','TxtBackend','TxtPower',
-        'DotA56','DotS22','TxtGate3001','TxtHyperV','BtnSyncWires','BtnHealToggle',
+        'DotA56','DotS22','TxtGate3001','TxtAudioStatus','TxtHyperV','BtnSyncWires','BtnHealToggle',
         'PanelApproval','BtnApprove','BtnDismiss','TxtApprovalTitle','TxtApprovalDesc',
         'BtnCopy','TxtJarvisReply','TxtPrompt','BtnAsk','TxtOrbStat'
     )) { $ctrl[$n] = $win.FindName($n) }
