@@ -747,8 +747,8 @@ while ($true) {
         return {"summary": summary, "ok": True, "checked": checked, "healed": healed}
 
     def _probe_port_3001(self) -> tuple[bool, str | None]:
-        key = "freellmapi-REDACTED"
-        headers = {"Authorization": f"Bearer {key}"}
+        key = os.getenv("FREELLMAPI_KEY", "")
+        headers = {"Authorization": f"Bearer {key}"} if key else {}
         try:
             req = urllib.request.Request("http://127.0.0.1:3001/v1/models", headers=headers, method="GET")
             with urllib.request.urlopen(req, timeout=1.5) as resp:
