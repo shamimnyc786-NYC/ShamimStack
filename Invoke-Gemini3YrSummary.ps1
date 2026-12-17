@@ -1,12 +1,15 @@
 param(
     [string]$TakeoutPath = "",
-    [string]$Recipient   = "redacted@example.com",
+    [string]$Recipient   = $env:GEMINI_DIGEST_RECIPIENT,
     [int]$MaxDaysPerRun  = 7,
     [switch]$SendAllPending,
     [switch]$ConfigureSmtp
 )
 
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($Recipient)) {
+    throw "No recipient set. Pass -Recipient you@example.com or set the GEMINI_DIGEST_RECIPIENT environment variable."
+}
 $StateDir   = Join-Path $HOME "ShamimStack\gemini_digest"
 $StateFile  = Join-Path $StateDir "digest_state.json"
 $CredFile   = Join-Path $StateDir "smtp_cred.xml"

@@ -1,8 +1,8 @@
 ﻿#requires -Version 7.0
 [CmdletBinding()]
 param(
-    [string]$StackRoot = 'C:\Users\Shamim\ShamimStack',
-    [string]$ModelRoot = 'C:\Users\Shamim\ShamimStack\\models',
+    [string]$StackRoot = $PSScriptRoot,
+    [string]$ModelRoot = (Join-Path $PSScriptRoot 'models'),
     [string]$LlamaServerExe = '',
     [int]$Port1339 = 1339,
     [int]$Port8771 = 8771,
@@ -64,16 +64,16 @@ if (-not $LlamaServerExe -or -not (Test-Path -LiteralPath $LlamaServerExe)) {
         $LlamaServerExe = $cmd.Source
     } else {
         $candidates = @(
-            'C:\Users\Shamim\ShamimStack\llama\llama-server.exe',
-            'C:\Users\Shamim\Tools\llama\llama-server.exe',
-            'C:\Users\Shamim\Tools\llamacpp\llama-server.exe',
-            'C:\llama.cpp\llama-server.exe'
+            (Join-Path $StackRoot 'llama\llama-server.exe'),
+            "$HOME\Tools\llama\llama-server.exe",
+            "$HOME\Tools\llamacpp\llama-server.exe",
+            "$HOME\llama.cpp\llama-server.exe"
         )
         $LlamaServerExe = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     }
 }
 if (-not $LlamaServerExe) {
-    throw "llama-server.exe not found. Pass -LlamaServerExe 'C:\path\to\llama-server.exe'."
+    throw "llama-server.exe not found. Pass -LlamaServerExe with the full path to llama-server.exe."
 }
 Write-Host "[BIN]   $LlamaServerExe" -ForegroundColor Cyan
 

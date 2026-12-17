@@ -1,7 +1,7 @@
 #requires -Version 7.0
 [CmdletBinding()]
 param(
-    [string]$StackRoot = 'C:\Users\Shamim\ShamimStack',
+    [string]$StackRoot = $PSScriptRoot,
     [int]$Port8771 = 8771
 )
 

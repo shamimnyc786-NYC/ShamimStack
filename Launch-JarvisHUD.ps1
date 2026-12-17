@@ -2,7 +2,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$hudTarget = "C:\Users\Shamim\ShamimStack\ShamimStack-HUD.ps1"
+$hudTarget = Join-Path $PSScriptRoot "ShamimStack-HUD.ps1"
 if (-not (Test-Path -LiteralPath $hudTarget)) {
     throw "Canonical HUD missing: $hudTarget"
 }

@@ -783,7 +783,7 @@ while ($true) {
         candidates = [
             local_app / "llama-cpp-vulkan" / "Start-Qwen4-1339.ps1",
             BASE_DIR / "Start-Qwen4-1339.ps1",
-            Path(r"C:\\Users\\Shamim\\Tools\\Start-Qwen4-1339.ps1"),
+            Path.home() / "Tools" / "Start-Qwen4-1339.ps1",
         ]
         launcher = next((p for p in candidates if p.exists()), None)
         if not launcher:

@@ -3,7 +3,7 @@ import py_compile
 import shutil
 from pathlib import Path
 
-TARGET = Path(r"C:\Users\Shamim\ShamimStack\hud_engine.py")
+TARGET = Path(__file__).resolve().parent / "hud_engine.py"
 if not TARGET.exists():
     raise FileNotFoundError(f"Missing target file: {TARGET}")
 
@@ -73,7 +73,7 @@ replacement_block = '''    def _probe_openai_port(self, port: int) -> tuple[bool
         candidates = [
             local_app / "llama-cpp-vulkan" / "Start-Qwen4-1339.ps1",
             BASE_DIR / "Start-Qwen4-1339.ps1",
-            Path(r"C:\\Users\\Shamim\\Tools\\Start-Qwen4-1339.ps1"),
+            Path.home() / "Tools" / "Start-Qwen4-1339.ps1",
         ]
         launcher = next((p for p in candidates if p.exists()), None)
         if not launcher:
