@@ -1,0 +1,26 @@
+# ShamimStack Canonical Provider Configuration (FreeLLMAPI :3001 Sole Active Backend)
+# Retired ports: 10100 (Magnitude), 11434 (Ollama), 1339 (Vulkan llama-server), 31415, 8773, 2375
+
+[routing]
+default = "freellmapi.auto"
+cloud_fallback = false
+legacy_ports = []
+retired_ports = [10100, 11434, 1339, 31415, 8773, 2375]
+
+[providers.freellmapi]
+enabled = true
+name = "FreeLLMAPI Docker Gateway"
+base_url = "http://127.0.0.1:3001/v1"
+docker_base_url = "http://freellmapi:3001/v1"
+api_key_env = "FREELLMAPI_API_KEY"
+timeout_seconds = 180
+
+[providers.freellmapi.tiers.auto]
+model = "auto"
+context_tokens = 65536
+timeout_seconds = 180
+
+[providers.magnitude]
+enabled = false
+retired = true
+
