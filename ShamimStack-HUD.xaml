@@ -120,7 +120,7 @@
                 <Border Grid.Row="3" Background="#0F172A" CornerRadius="10" BorderBrush="#1E293B" BorderThickness="1" Padding="10,8" Margin="0,0,0,8">
                     <StackPanel>
                         <DockPanel Margin="0,0,0,6">
-                            <TextBlock x:Name="TxtMagnitudeModel" Text="Magnitude: checking..." Foreground="#E2E8F0" FontFamily="Consolas" FontSize="11" DockPanel.Dock="Left"/>
+                            <TextBlock x:Name="TxtBackend" Text=":8771 | FreeLLMAPI :3001 checking..." Foreground="#E2E8F0" FontFamily="Consolas" FontSize="11" DockPanel.Dock="Left"/>
                             <TextBlock x:Name="TxtPower" Text="AC | Wi-Fi: OK" Foreground="#94A3B8" FontFamily="Consolas" FontSize="11" HorizontalAlignment="Right"/>
                         </DockPanel>
                         <DockPanel Margin="0,0,0,8">
@@ -130,12 +130,12 @@
                                 <Ellipse x:Name="DotS22" Width="8" Height="8" Fill="#64748B" Margin="0,0,5,0" VerticalAlignment="Center"/>
                                 <TextBlock Text="S22U" Foreground="#CBD5E1" FontFamily="Consolas" FontSize="11" Margin="0,0,12,0"/>
                                 <TextBlock x:Name="TxtGate3001" Text=":3001 --" Foreground="#94A3B8" FontFamily="Consolas" FontSize="11"/>
+                            <TextBlock x:Name="TxtAudioStatus" Text="" Foreground="#F8FAFC" FontFamily="Consolas" FontSize="11" Margin="4,0,0,0"/>
                             </StackPanel>
                             <TextBlock x:Name="TxtHyperV" Text="Hyper-V: E:\DockerData" Foreground="#94A3B8" FontFamily="Consolas" FontSize="11" HorizontalAlignment="Right"/>
                         </DockPanel>
-                        <UniformGrid Columns="3">
+                        <UniformGrid Columns="2">
                             <Button x:Name="BtnSyncWires" Content="SYNC WIRES" Height="26" Margin="0,0,4,0" Background="#0C4A6E" Foreground="#E0F2FE" BorderBrush="#0284C7" FontFamily="Consolas" FontWeight="Bold" FontSize="11"/>
-                            <Button x:Name="BtnMagnitude10100" Content="10100: --" Height="26" Margin="2,0,2,0" Background="#334155" Foreground="#F8FAFC" BorderBrush="#475569" FontFamily="Consolas" FontWeight="Bold" FontSize="11"/>
                             <Button x:Name="BtnHealToggle" Content="HEAL: ON" Height="26" Margin="4,0,0,0" Background="#14532D" Foreground="#DCFCE7" BorderBrush="#16A34A" FontFamily="Consolas" FontWeight="Bold" FontSize="11"/>
                         </UniformGrid>
                     </StackPanel>
@@ -158,7 +158,7 @@
                     <Grid>
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                         <DockPanel Grid.Row="0" Margin="0,0,0,4">
-                            <TextBlock Text="JARVIS LOG (PERSISTENT // FREELLMAPI :3001 + MAGNITUDE :10100)" Foreground="#64748B" FontFamily="Consolas" FontSize="10" DockPanel.Dock="Left" VerticalAlignment="Center"/>
+                            <TextBlock Text="JARVIS LOG (PERSISTENT // FREELLMAPI :3001)" Foreground="#64748B" FontFamily="Consolas" FontSize="10" DockPanel.Dock="Left" VerticalAlignment="Center"/>
                             <Button x:Name="BtnCopy" Content="COPY" Width="50" Height="20" DockPanel.Dock="Right" Background="#1E293B" Foreground="#38BDF8" BorderBrush="#334155" FontFamily="Consolas" FontSize="10"/>
                         </DockPanel>
                         <TextBox x:Name="TxtJarvisReply" Grid.Row="1" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
