@@ -187,3 +187,23 @@ uv run python scripts/patch_bitsandbytes.py
 $env:HERETIC_FORCE_ARCH = "rdna3"   # or rdna2, rdna4
 uv run python scripts/setup_rocm.py
 ```
+
+---
+
+## Integrated Radeon 780M / 760M / 740M (laptops)
+
+The 780M (Ryzen 7040/8040 series, `gfx1103`) is RDNA3, so setup picks the RDNA3
+configuration automatically. It is an integrated GPU: it shares system RAM, so
+there is no dedicated VRAM and large models compete with Windows for memory.
+
+- Confirm what torch sees, and get a speed figure, with
+  `uv run python scripts/check_gpu.py`. If it says "No GPU visible", heretic is
+  running on CPU.
+- Raise the GPU memory share in BIOS/UEFI (often called UMA Frame Buffer Size)
+  if your firmware offers it. 16 GB or more of system RAM is recommended.
+- Prefer small models or `--quantization bnb_4bit` on an iGPU.
+- The RDNA3 wheels are built for the `gfx110X` family. The 780M is expected to
+  work with them but has not been hardware-tested by the maintainers.
+- An old Intel Mac cannot help with compute: PyTorch's Apple GPU backend (MPS)
+  needs Apple silicon. See `NETWORK.md` for using other machines for storage,
+  file sharing and remote access instead.
