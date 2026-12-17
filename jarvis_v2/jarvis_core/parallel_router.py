@@ -91,7 +91,7 @@ def _launch_dispatch(req: ParallelDispatchRequest, run_id: str) -> dict[str, Any
     if not DISPATCHER_PS1.is_file():
         raise HTTPException(status_code=500, detail=f"Dispatcher missing: {DISPATCHER_PS1}")
     if not req.openclaw_task.strip() and not req.magnitude_task.strip() and not req.dry_run:
-        raise HTTPException(status_code=400, detail="Provide openclaw_task, magnitude_task, or dry_run=true.")
+        raise HTTPException(status_code=400, detail="Provide magnitude_task or dry_run=true.")
 
     run_dir = RUNS_DIR / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -120,7 +120,6 @@ def _launch_dispatch(req: ParallelDispatchRequest, run_id: str) -> dict[str, Any
     env["TEMP"] = r"D:\Temp"
     env["TMP"] = r"D:\Temp"
     env["PLAYWRIGHT_BROWSERS_PATH"] = r"E:\DevCaches\playwright"
-    env["OPENCLAW_HOME"] = r"D:\Apps\OpenClawHome"
 
     log_path = run_dir / "dispatcher.log"
     with log_path.open("a", encoding="utf-8") as fh:
@@ -215,10 +214,12 @@ def start_parallel_dispatch(req: ParallelDispatchRequest) -> dict[str, Any]:
     if not DISPATCHER_PS1.is_file():
         raise HTTPException(status_code=500, detail=f"Dispatcher missing: {DISPATCHER_PS1}")
     if not req.openclaw_task.strip() and not req.magnitude_task.strip() and not req.dry_run:
-        raise HTTPException(status_code=400, detail="Provide openclaw_task, magnitude_task, or dry_run=true.")
+        raise HTTPException(status_code=400, detail="Provide magnitude_task or dry_run=true.")
+    if req.openclaw_task.strip() and not shutil.which("openclaw"):
+        raise HTTPException(status_code=400, detail="OpenClaw is not installed; use magnitude_task.")
     run_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
     res = brain.acp.request_approval(
-        "Parallel dispatch (OpenClaw/Magnitude)", "dispatch",
+        "Parallel dispatch (Magnitude)", "dispatch",
         {"run_id": run_id, "openclaw_task": req.openclaw_task, "magnitude_task": req.magnitude_task,
          "magnitude_url": req.magnitude_url, "dry_run": req.dry_run},
         lambda: _launch_dispatch(req, run_id),
