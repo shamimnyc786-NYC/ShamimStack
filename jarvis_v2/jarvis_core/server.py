@@ -8,15 +8,18 @@ import uvicorn
 
 from . import config, telemetry
 from .brain import JarvisBrain
+from . import parallel_router
+from .parallel_router import router as dispatch_router
 
 brain = JarvisBrain()
+parallel_router._brain = brain
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     yield
 
 app = FastAPI(title="JARVIS v2 Chief of Staff", version="2.2.0", lifespan=lifespan)
-
+app.include_router(dispatch_router)
 class AskRequest(BaseModel):
     prompt: str = ""
     message: str = ""
@@ -143,3 +146,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

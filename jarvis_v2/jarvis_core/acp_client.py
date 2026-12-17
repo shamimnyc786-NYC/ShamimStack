@@ -316,6 +316,38 @@ class OpenCodeACPClient:
             outcome = {"outcome": "cancelled"}
         self._send_json({"jsonrpc": "2.0", "id": req_id, "result": {"outcome": outcome}})
 
+    def request_approval(self, title: str, kind: str, raw_input: Any, on_approved) -> dict[str, Any]:
+        """Create an approval ticket; run on_approved() in a thread once approved. Non-blocking."""
+        if config.ACP_PERMISSION_MODE == "auto_all":
+            return {"approval": "auto", "result": on_approved()}
+        ticket_id = uuid.uuid4().hex[:8]
+        ev = threading.Event()
+        with self._perm_lock:
+            self._perm_events[ticket_id] = ev
+            self._perm_tickets[ticket_id] = {
+                "id": ticket_id, "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "title": title, "kind": kind, "rawInput": raw_input, "status": "pending",
+            }
+            self._persist_approvals_unlocked()
+
+        def _wait() -> None:
+            signaled = ev.wait(timeout=config.ACP_APPROVAL_WAIT)
+            with self._perm_lock:
+                decision = self._perm_decisions.pop(ticket_id, None)
+                self._perm_events.pop(ticket_id, None)
+                t = self._perm_tickets.get(ticket_id)
+                if not signaled and t and t["status"] == "pending":
+                    t["status"] = "timed_out"
+                    self._persist_approvals_unlocked()
+            if decision == "allow":
+                try:
+                    on_approved()
+                except Exception:
+                    pass
+
+        threading.Thread(target=_wait, daemon=True).start()
+        return {"approval": "pending", "ticket_id": ticket_id}
+
     def _stdout_reader(self, proc: subprocess.Popen[str]) -> None:
         assert proc.stdout is not None
         for raw_line in proc.stdout:

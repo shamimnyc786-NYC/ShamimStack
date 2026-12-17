@@ -1,0 +1,49 @@
+{
+  "schema_version": "gold-standard-2026.12",
+  "updated_at": "2026-12-16T23:44:26.8200604-05:00",
+  "host": "DESKTOP-51I58LG",
+  "storage_policy": "zero-c-d-and-e-only",
+  "active_ports": {
+    "jarvis_hud": 8771,
+    "telemetry": 8772,
+    "freellmapi": 3001,
+    "magnitude": 10100
+  },
+  "optional_manual_ports": {
+    "vulkan_llama_cpp": 1339
+  },
+  "retired_ports": [
+    11434,
+    8773,
+    31415,
+    2375
+  ],
+  "routing": {
+    "openclaw_primary": "http://127.0.0.1:10100/inference/v1",
+    "magnitude_browser_vision": "http://127.0.0.1:3001/v1",
+    "ram_spillover_threshold_gb": 2.5,
+    "magnitude_visible_models": [
+      "hf:OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/v2/Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q3_K_XL-00001-of-00002.gguf",
+      "hf:mradermacher/DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic-GGUF/DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.Q8_0.gguf"
+    ]
+  },
+  "paths": {
+    "tools": "E:\\Tools",
+    "shamimstack": "E:\\Workspaces\\ShamimStack",
+    "remoni": "E:\\Workspaces\\ReMoni",
+    "android_sdk": "D:\\SDKs\\Android\\Sdk",
+    "llama_vulkan": "E:\\Apps\\llama-cpp-vulkan\\llama-server.exe",
+    "magnitude_cli": "D:\\Apps\\MagnitudeCLI\\magnitude.exe",
+    "magnitude_models": "D:\\Models\\magnitude",
+    "openclaw_bin": "E:\\DevCaches\\npm-global\\openclaw.ps1",
+    "openclaw_home": "D:\\Apps\\OpenClawHome",
+    "magnitude_browser": "E:\\Apps\\magnitude-browser\\run-agent.mjs",
+    "playwright_cache": "E:\\DevCaches\\playwright",
+    "runs_dir": "E:\\Telemetry\\JarvisLogs\\runs"
+  },
+  "fleet": {
+    "workstation": "100.115.26.44",
+    "s22_ultra": "100.83.234.40:5555",
+    "galaxy_a56": "100.80.120.118:5555"
+  }
+}
