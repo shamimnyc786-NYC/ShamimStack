@@ -30,9 +30,17 @@ ACP_APPROVAL_WAIT = int(os.environ.get("JARVIS_ACP_APPROVAL_WAIT", "90"))
 
 with open(STACK_DIR / "config" / "providers.toml", "rb") as _fh:
     _FREELLMAPI = tomllib.load(_fh)["providers"]["freellmapi"]
-FREELLMAPI_BASE = str(_FREELLMAPI["base_url"]).rstrip("/")
-FREELLMAPI_KEY_ENV = str(_FREELLMAPI["api_key_env"])
-FREELLMAPI_MODEL = str(_FREELLMAPI["tiers"]["auto"]["model"])
+FREELLMAPI_BASE = str(_FREELLMAPI.get("base_url", "http://127.0.0.1:3001/v1")).rstrip("/")
+FREELLMAPI_KEY_ENV = str(_FREELLMAPI.get("api_key_env", "FREELLMAPI_KEY"))
+# providers.toml uses a flat `model = "..."` for freellmapi; an older draft nested it
+# under tiers.auto.model. Accept either so this module always imports -- a KeyError
+# here would break the entire OpenCode ACP brain, which depends on importing config.
+_fm_tiers = _FREELLMAPI.get("tiers") or {}
+FREELLMAPI_MODEL = str(
+    (_fm_tiers.get("auto") or {}).get("model")
+    or _FREELLMAPI.get("model")
+    or "default"
+)
 
 ACTIVE_PORTS = {
     "jarvis": 8771,
