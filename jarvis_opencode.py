@@ -26,6 +26,10 @@ PROJECTS = {
     "shamimstack": Path(r"E:\Workspaces\ShamimStack"),
 }
 DEFAULT_MODEL = "freellmapi/auto"
+# Magnitude (127.0.0.1:10100/inference/v1) is reached through opencode's own `magnitude` provider.
+LOCAL_MODEL = ("magnitude/hf:OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/v2/"
+               "Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q3_K_XL-00001-of-00002.gguf")
+BRAIN_PREFIXES = ("freellmapi/", "magnitude/")
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 def _agent(description, actions, system):
@@ -72,9 +76,9 @@ def _save(**changes):
 
 
 def _model():
-    """Saved model, pinned to FreeLLMAPI; anything saved for a retired provider is ignored."""
+    """Saved model (FreeLLMAPI or Magnitude); anything saved for another provider is ignored."""
     model = str(_state().get("model") or DEFAULT_MODEL)
-    return model if model.startswith("freellmapi/") else DEFAULT_MODEL
+    return model if model.startswith(BRAIN_PREFIXES) else DEFAULT_MODEL
 
 
 def _exe():
@@ -331,12 +335,13 @@ def command(prompt):
         return _discard()
     if norm in ("model", "models"):
         return (f"Current model: {_model()}\nuse auto  -> {DEFAULT_MODEL}\n"
-                "use freellmapi/<model> -> any FreeLLMAPI model listed by `opencode models`")
+                f"use local -> {LOCAL_MODEL}\n"
+                "use freellmapi/<model> or magnitude/<model> -> any model listed by `opencode models`")
     m = re.fullmatch(r"use (auto|local|[\w.-]+/\S+)", text, re.I)
     if m:
-        choice = DEFAULT_MODEL if m[1].lower() == "auto" else m[1]
-        if not choice.startswith("freellmapi/"):
-            return "FreeLLMAPI (:3001) is the only inference backend. Use `use auto` or `use freellmapi/<model>`."
+        choice = {"auto": DEFAULT_MODEL, "local": LOCAL_MODEL}.get(m[1].lower(), m[1])
+        if not choice.startswith(BRAIN_PREFIXES):
+            return "Brains: FreeLLMAPI (:3001) or Magnitude (:10100). Use `use auto`, `use local`, or `use freellmapi/|magnitude/<model>`."
         _save(model=choice)
         return f"JARVIS brain is now {choice}"
     if _CODE.match(text):
