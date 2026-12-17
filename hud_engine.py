@@ -21,6 +21,12 @@ try:
 except Exception:
     HAS_SKLEARN = False
 
+try:
+    import jarvis_mobile
+    HAS_MOBILE = True
+except Exception:
+    HAS_MOBILE = False
+
 BASE_DIR = Path.home() / "ShamimStack"
 DB_PATH = BASE_DIR / "telemetry.db"
 AUDIT_LOG = BASE_DIR / "heal_audit.jsonl"
@@ -1040,12 +1046,26 @@ class HudHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_asset(self, text, content_type):
+        body = text.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         if self.path == "/state":
             with ENGINE.lock:
                 self._send_json(ENGINE.state)
         elif self.path == "/health":
             self._send_json({"ok": True})
+        elif HAS_MOBILE and self.path in ("/", "/m", "/mobile"):
+            self._send_asset(jarvis_mobile.MOBILE_HTML, "text/html; charset=utf-8")
+        elif HAS_MOBILE and self.path == "/manifest.webmanifest":
+            self._send_asset(jarvis_mobile.MANIFEST_JSON, "application/manifest+json")
+        elif HAS_MOBILE and self.path == "/sw.js":
+            self._send_asset(jarvis_mobile.SERVICE_WORKER_JS, "application/javascript")
         else:
             self._send_json({"error": "not found"}, 404)
 
@@ -1090,8 +1110,67 @@ class HudHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "not found"}, 404)
 
 
+def _is_cgnat_ipv4(ip: str) -> bool:
+    """True for an address in Tailscale's 100.64.0.0/10 range."""
+    parts = ip.split(".")
+    if len(parts) != 4:
+        return False
+    try:
+        octets = [int(p) for p in parts]
+    except ValueError:
+        return False
+    if any(o < 0 or o > 255 for o in octets):
+        return False
+    return octets[0] == 100 and 64 <= octets[1] <= 127
+
+
+def _detect_tailscale_ipv4():
+    """Find this host's Tailscale IPv4, or None if Tailscale is not up."""
+    exe = shutil.which("tailscale")
+    if exe:
+        try:
+            out = subprocess.run(
+                [exe, "ip", "-4"], capture_output=True, text=True, timeout=4
+            )
+            for line in out.stdout.splitlines():
+                ip = line.strip()
+                if _is_cgnat_ipv4(ip):
+                    return ip
+        except Exception:
+            pass
+    try:
+        for _name, addrs in psutil.net_if_addrs().items():
+            for a in addrs:
+                if getattr(a, "family", None) == socket.AF_INET and _is_cgnat_ipv4(a.address):
+                    return a.address
+    except Exception:
+        pass
+    return None
+
+
+def _resolve_bind_host() -> str:
+    """Pick the listen address.
+
+    Order: JARVIS_BIND_HOST override, then the Tailscale IPv4 (so phones on the
+    tailnet reach JARVIS without exposing it to the rest of the LAN), then
+    loopback. The default stays loopback when Tailscale is not present.
+    """
+    env = os.environ.get("JARVIS_BIND_HOST", "").strip()
+    if env:
+        return env
+    ts = _detect_tailscale_ipv4()
+    return ts if ts else "127.0.0.1"
+
+
 if __name__ == "__main__":
+    HOST = _resolve_bind_host()
     server = ThreadingHTTPServer((HOST, PORT), HudHandler)
+    if HOST == "127.0.0.1":
+        print(f"[JARVIS] Listening on http://127.0.0.1:{PORT} (loopback only).")
+        print("[JARVIS] Set JARVIS_BIND_HOST to a Tailscale IP to reach it from a phone.")
+    else:
+        print(f"[JARVIS] Listening on http://{HOST}:{PORT}")
+        print(f"[JARVIS] Phone app (Add to Home Screen): http://{HOST}:{PORT}/m")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  JARVIS speaks plain HTTP on the tailnet. Tailscale already encrypts the link
+  end to end (WireGuard), so cleartext to a 100.x address is acceptable here.
+  Android cannot whitelist a CIDR range, so cleartext is allowed app-wide. The
+  app only ever contacts the host you type into Settings.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
