@@ -2,7 +2,8 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$enginePy = Join-Path $PSScriptRoot "hud_engine.py"
+$scriptRoot = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $PSCommandPath }
+$enginePy = Join-Path $scriptRoot 'hud_engine.py'
 if (-not (Test-Path -LiteralPath $enginePy)) {
     throw "Missing $enginePy"
 }
@@ -22,12 +23,15 @@ Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
         Write-Host "[STOPPED] Old hud_engine.py PID $($_.ProcessId)" -ForegroundColor Yellow
     }
 
-$venvDir  = Join-Path $PSScriptRoot ".venv"
+$venvDir  = Join-Path $scriptRoot '.venv'
 $pywExe   = Join-Path $venvDir "Scripts\pythonw.exe"
 $pyExe    = Join-Path $venvDir "Scripts\python.exe"
-$runner   = if (Test-Path -LiteralPath $pywExe) { $pywExe } elseif (Test-Path -LiteralPath $pyExe) { $pyExe } else { "python" }
+$runner   = if (Test-Path -LiteralPath $pywExe) { $pywExe }
+            elseif (Test-Path -LiteralPath $pyExe) { $pyExe }
+            else { (Get-Command pythonw.exe, python.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source) }
+if (-not $runner) { throw "No Python interpreter found (looked in $venvDir and on PATH)." }
 
-Start-Process -FilePath $runner -ArgumentList "`"$enginePy`"" -WindowStyle Hidden | Out-Null
+Start-Process -FilePath $runner -ArgumentList "`"$enginePy`"" -WorkingDirectory $scriptRoot -WindowStyle Hidden | Out-Null
 
 # 3. Wait for http://127.0.0.1:8771/health
 $healthy = $false

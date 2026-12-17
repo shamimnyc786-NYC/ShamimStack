@@ -30,16 +30,141 @@ try {
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="ShamimStack Jarvis Agent"
-        Width="520" MinWidth="480" MaxWidth="720"
-        MinHeight="560" MaxHeight="800"
+        Width="560" MinWidth="520" MaxWidth="760"
+        MinHeight="600" MaxHeight="880"
         SizeToContent="Height" WindowStyle="None" AllowsTransparency="True"
         Background="Transparent" Topmost="True" ShowInTaskbar="True"
-        ResizeMode="CanResizeWithGrip" WindowStartupLocation="Manual">
+        ResizeMode="CanResizeWithGrip" WindowStartupLocation="Manual"
+        FontFamily="Segoe UI" TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType" UseLayoutRounding="True" SnapsToDevicePixels="True">
+
+    <Window.Resources>
+        <!-- Core palette and glass -->
+        <LinearGradientBrush x:Key="PanelGlass" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#F2070E1C" Offset="0"/>
+            <GradientStop Color="#F20A1426" Offset="0.5"/>
+            <GradientStop Color="#F2060A16" Offset="1"/>
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="FrameStroke" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#CC00E5FF" Offset="0"/>
+            <GradientStop Color="#5500E5FF" Offset="0.5"/>
+            <GradientStop Color="#AA3B82F6" Offset="1"/>
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="CardGlass" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#CC0C1830" Offset="0"/>
+            <GradientStop Color="#CC0A1326" Offset="1"/>
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="ArcCyan" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#FF22D3EE" Offset="0"/>
+            <GradientStop Color="#FF00E5FF" Offset="1"/>
+        </LinearGradientBrush>
+
+        <SolidColorBrush x:Key="Ink" Color="#FFE6EDF3"/>
+        <SolidColorBrush x:Key="InkMuted" Color="#FF8DA2B5"/>
+
+        <!-- Sophisticated button chrome: translucent, rounded, hover glow -->
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="#FFE6EDF3"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="#3348617A"/>
+            <Setter Property="FontFamily" Value="Consolas"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome" CornerRadius="6"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                Padding="{TemplateBinding Padding}">
+                            <Border.Effect>
+                                <DropShadowEffect x:Name="Glow" Color="#FF00E5FF" BlurRadius="0" ShadowDepth="0" Opacity="0"/>
+                            </Border.Effect>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#AA00E5FF"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Glow" Storyboard.TargetProperty="BlurRadius" To="12" Duration="0:0:0.18"/>
+                                            <DoubleAnimation Storyboard.TargetName="Glow" Storyboard.TargetProperty="Opacity" To="0.75" Duration="0:0:0.18"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Glow" Storyboard.TargetProperty="BlurRadius" To="0" Duration="0:0:0.25"/>
+                                            <DoubleAnimation Storyboard.TargetName="Glow" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.25"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Chrome" Property="RenderTransform">
+                                    <Setter.Value>
+                                        <ScaleTransform ScaleX="0.97" ScaleY="0.97"/>
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter TargetName="Chrome" Property="RenderTransformOrigin" Value="0.5,0.5"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Rounded field chrome for text boxes -->
+        <Style TargetType="TextBox">
+            <Setter Property="Foreground" Value="#FFF1F5FB"/>
+            <Setter Property="CaretBrush" Value="#FF00E5FF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="SelectionBrush" Value="#5500E5FF"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Field" CornerRadius="6"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="Field" Property="BorderBrush" Value="#AA00E5FF"/>
+                                <Setter TargetName="Field" Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect Color="#FF00E5FF" BlurRadius="9" ShadowDepth="0" Opacity="0.5"/>
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
     <Grid>
-        <Border x:Name="PanelFull" Background="#F2070D19" BorderBrush="#7700F0FF"
-                BorderThickness="1.5" CornerRadius="14" Padding="16">
+        <!-- ===================== FULL HUD ===================== -->
+        <Border x:Name="PanelFull" Background="{StaticResource PanelGlass}"
+                BorderBrush="{StaticResource FrameStroke}" BorderThickness="1.4" CornerRadius="16" Padding="16">
+            <Border.Effect>
+                <DropShadowEffect Color="#FF00E5FF" BlurRadius="26" ShadowDepth="0" Opacity="0.28"/>
+            </Border.Effect>
             <Grid>
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
@@ -51,80 +176,153 @@ try {
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
+                <!-- Corner bracket accents (span the full content area to pin to panel corners) -->
+                <Path Grid.RowSpan="10" Data="M 0,22 L 0,0 L 22,0" Stroke="#CC00E5FF" StrokeThickness="2" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-6,-6,0,0" IsHitTestVisible="False"/>
+                <Path Grid.RowSpan="10" Data="M 0,0 L 22,0 L 22,22" Stroke="#AA3B82F6" StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-6,-6,0" IsHitTestVisible="False"/>
+                <Path Grid.RowSpan="10" Data="M 0,0 L 0,22 L 22,22" Stroke="#AA3B82F6" StrokeThickness="2" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-6,0,0,-6" IsHitTestVisible="False"/>
+                <Path Grid.RowSpan="10" Data="M 22,0 L 22,22 L 0,22" Stroke="#CC00E5FF" StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-6,-6" IsHitTestVisible="False"/>
+
                 <!-- Header -->
                 <DockPanel Grid.Row="0" Margin="0,0,0,10">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                        <Button x:Name="BtnSyncWires" Content="SYNC WIRES" FontSize="10.5" FontWeight="Bold"
-                                Background="#0F766E" Foreground="#99F6E4" BorderThickness="0" Padding="8,4" Margin="0,0,6,0" Cursor="Hand"/>
-                        <Button x:Name="BtnDiag1339" Content="Diag :1339" Background="#1F6FEB" Foreground="White" FontWeight="SemiBold" Padding="10,4" Margin="6,0,0,0" ToolTip="Open Port :1339 Isolation &amp; Cold-Load Benchmarker"/>
-                        <Border x:Name="BadgePort1339" Background="#21262D" BorderBrush="#30363D" BorderThickness="1" CornerRadius="4" Padding="8,4" Margin="6,0,0,0" VerticalAlignment="Center" ToolTip="Live HTTP /v1/models health &amp; latency on 127.0.0.1:1339"><TextBlock x:Name="TxtBadge1339" Text=":1339 CHECKING" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#8B949E"/></Border>
-                        <Button x:Name="BtnSwitch1339" Content="Switch :1339" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D" BorderThickness="1" FontWeight="SemiBold" Padding="10,4" Margin="6,0,0,0" ToolTip="Switch between ATC and the standalone model when port 1339 is idle"/>
-                        <Button x:Name="BtnGeminiDigest" Content="Gemini Digest" FontSize="10.5" FontWeight="Bold" Background="#6E40C9" Foreground="White" BorderThickness="0" Padding="8,4" Margin="0,0,6,0" Cursor="Hand" ToolTip="Summarize pending Gemini Takeout days on :1339 and email digest"/>
-                        <Button x:Name="BtnHealToggle" Content="HEAL: ON" FontSize="10.5" FontWeight="Bold"
-                                Background="#064E3B" Foreground="#34D399" BorderThickness="0" Padding="8,4" Margin="0,0,6,0" Cursor="Hand"/>
-                        <Button x:Name="BtnPin" Content="PIN" FontSize="10.5" FontWeight="Bold"
-                                Background="#1E3A8A" Foreground="#93C5FD" BorderThickness="0" Padding="7,4" Margin="0,0,6,0" Cursor="Hand"/>
-                        <Button x:Name="BtnOrbMode" Content="ORB" FontSize="10.5" FontWeight="Bold"
-                                Background="#312E81" Foreground="#C4B5FD" BorderThickness="0" Padding="7,4" Margin="0,0,6,0" Cursor="Hand"/>
-                        <Button x:Name="BtnTrayHide" Content="TRAY" FontSize="10.5" FontWeight="Bold"
-                                Background="#334155" Foreground="#E2E8F0" BorderThickness="0" Padding="7,4" Cursor="Hand"/>
+                        <Button x:Name="BtnSyncWires" Content="SYNC WIRES" Background="#330F766E" Foreground="#99F6E4" BorderBrush="#5514B8A6" Padding="9,4" Margin="0,0,6,0" Cursor="Hand"/>
+                        <Button x:Name="BtnDiag1339" Content="DIAG :1339" Background="#331F6FEB" Foreground="#BFD9FF" BorderBrush="#551F6FEB" Padding="9,4" Margin="0,0,6,0" Cursor="Hand" ToolTip="Open Port :1339 Isolation and Cold-Load Benchmarker"/>
+                        <Border x:Name="BadgePort1339" Background="#2210223A" BorderBrush="#3348617A" BorderThickness="1" CornerRadius="5" Padding="8,4" Margin="0,0,6,0" VerticalAlignment="Center" ToolTip="Live HTTP /v1/models health and latency on 127.0.0.1:1339"><TextBlock x:Name="TxtBadge1339" Text=":1339 CHECKING" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#8B949E"/></Border>
+                        <Button x:Name="BtnSwitch1339" Content="SWITCH :1339" Background="#2210223A" Foreground="#E6EDF3" BorderBrush="#3348617A" Padding="9,4" Margin="0,0,6,0" Cursor="Hand" ToolTip="Switch between ATC and the standalone model when port 1339 is idle"/>
+                        <Button x:Name="BtnGeminiDigest" Content="GEMINI DIGEST" Background="#336E40C9" Foreground="#D6C4FF" BorderBrush="#556E40C9" Padding="9,4" Margin="0,0,6,0" Cursor="Hand" ToolTip="Summarize pending Gemini Takeout days on :1339 and email digest"/>
+                        <Button x:Name="BtnHealToggle" Content="HEAL: ON" Background="#33064E3B" Foreground="#34D399" BorderBrush="#5510B981" Padding="9,4" Margin="0,0,6,0" Cursor="Hand"/>
+                        <Button x:Name="BtnPin" Content="PIN" Background="#331E3A8A" Foreground="#93C5FD" BorderBrush="#553B82F6" Padding="8,4" Margin="0,0,6,0" Cursor="Hand"/>
+                        <Button x:Name="BtnOrbMode" Content="ORB" Background="#33312E81" Foreground="#C4B5FD" BorderBrush="#556E40C9" Padding="8,4" Margin="0,0,6,0" Cursor="Hand"/>
+                        <Button x:Name="BtnTrayHide" Content="TRAY" Background="#33334155" Foreground="#E2E8F0" BorderBrush="#5564748B" Padding="8,4" Cursor="Hand"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Ellipse x:Name="DotCore" Width="10" Height="10" Fill="#00F0FF" Margin="0,0,8,0"/>
-                        <TextBlock Text="SHAMIMSTACK // JARVIS AGENT" FontFamily="Consolas" FontSize="13.5" FontWeight="Bold" Foreground="#00F0FF"/>
+                        <!-- Animated core reticle -->
+                        <Grid Width="30" Height="30" Margin="0,0,10,0">
+                            <Ellipse Width="28" Height="28" Stroke="#2200E5FF" StrokeThickness="1"/>
+                            <Ellipse x:Name="CoreRing" Width="24" Height="24" Stroke="#AA00E5FF" StrokeThickness="1.6"
+                                     StrokeDashArray="5 3" RenderTransformOrigin="0.5,0.5">
+                                <Ellipse.RenderTransform><RotateTransform Angle="0"/></Ellipse.RenderTransform>
+                                <Ellipse.Triggers>
+                                    <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                                                                 From="0" To="360" Duration="0:0:7" RepeatBehavior="Forever"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </EventTrigger>
+                                </Ellipse.Triggers>
+                            </Ellipse>
+                            <Ellipse x:Name="DotCore" Width="9" Height="9" Fill="#00E5FF" RenderTransformOrigin="0.5,0.5">
+                                <Ellipse.Effect><DropShadowEffect Color="#FF00E5FF" BlurRadius="10" ShadowDepth="0" Opacity="0.9"/></Ellipse.Effect>
+                                <Ellipse.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Ellipse.RenderTransform>
+                                <Ellipse.Triggers>
+                                    <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" From="0.7" To="1.25" Duration="0:0:1.1" AutoReverse="True" RepeatBehavior="Forever"/>
+                                                <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" From="0.7" To="1.25" Duration="0:0:1.1" AutoReverse="True" RepeatBehavior="Forever"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </EventTrigger>
+                                </Ellipse.Triggers>
+                            </Ellipse>
+                        </Grid>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="SHAMIMSTACK  //  J.A.R.V.I.S" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Foreground="#00E5FF">
+                                <TextBlock.Effect><DropShadowEffect Color="#FF00E5FF" BlurRadius="12" ShadowDepth="0" Opacity="0.55"/></TextBlock.Effect>
+                            </TextBlock>
+                            <TextBlock x:Name="TxtTagline" Text="JUST A RATHER VERY INTELLIGENT SYSTEM" FontFamily="Consolas" FontSize="8.5" FontWeight="Bold" Foreground="#4A6376" Margin="0,1,0,0"/>
+                        </StackPanel>
                     </StackPanel>
                 </DockPanel>
 
-                <!-- Heartbeat Strip -->
-                <Border Grid.Row="1" Background="#0B1324" BorderBrush="#1E3A8A" BorderThickness="1" CornerRadius="7" Padding="10,6" Margin="0,0,0,10">
-                    <DockPanel>
-                        <TextBlock x:Name="TxtHeartClock" DockPanel.Dock="Right" Text="--:--:--"
-                                   FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="TxtHeartPulse" DockPanel.Dock="Left" Text="HEARTBEAT [ LIVE ]  LIVE"
-                                   FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#34D399" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="TxtHeartIo" Text="W:0 | 0.00/0.00 MB/s"
-                                   FontFamily="Consolas" FontSize="11" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                    </DockPanel>
+                <!-- Heartbeat Strip with scanning sweep -->
+                <Border Grid.Row="1" Background="#CC081222" BorderBrush="#3348617A" BorderThickness="1" CornerRadius="8" Padding="0" Margin="0,0,0,10" ClipToBounds="True">
+                    <Grid>
+                        <Rectangle HorizontalAlignment="Left" Width="120" Opacity="0.5" RenderTransformOrigin="0,0">
+                            <Rectangle.Fill>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="#0000E5FF" Offset="0"/>
+                                    <GradientStop Color="#3300E5FF" Offset="0.5"/>
+                                    <GradientStop Color="#0000E5FF" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Rectangle.Fill>
+                            <Rectangle.RenderTransform><TranslateTransform X="-120"/></Rectangle.RenderTransform>
+                            <Rectangle.Triggers>
+                                <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" From="-120" To="560" Duration="0:0:3.4" RepeatBehavior="Forever"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </EventTrigger>
+                            </Rectangle.Triggers>
+                        </Rectangle>
+                        <DockPanel Margin="10,6">
+                            <TextBlock x:Name="TxtHeartClock" DockPanel.Dock="Right" Text="--:--:--"
+                                       FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="TxtHeartPulse" DockPanel.Dock="Left" Text="HEARTBEAT [ LIVE ]  LIVE"
+                                       FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#34D399" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="TxtHeartIo" Text="W:0 | 0.00/0.00 MB/s"
+                                       FontFamily="Consolas" FontSize="11" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </Grid>
                 </Border>
 
                 <!-- 4 Arc Gauges -->
                 <UniformGrid Grid.Row="2" Columns="4" Margin="0,2,0,12">
                     <StackPanel HorizontalAlignment="Center">
-                        <Grid Width="82" Height="82">
-                            <Ellipse Width="68" Height="68" Stroke="#1E293B" StrokeThickness="6"/>
-                            <Path x:Name="ArcCpu" Stroke="#00F0FF" StrokeThickness="6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                            <TextBlock x:Name="TxtCpu" Text="0%" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="Consolas" FontSize="13.5" FontWeight="Bold" Foreground="#F8FAFC"/>
+                        <Grid Width="86" Height="86">
+                            <Ellipse Width="78" Height="78" Stroke="#14233B" StrokeThickness="8"/>
+                            <Ellipse Width="60" Height="60" Stroke="#1A2A44" StrokeThickness="1"/>
+                            <Path x:Name="ArcCpu" Stroke="{StaticResource ArcCyan}" StrokeThickness="7" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                                <Path.Effect><DropShadowEffect Color="#FF00E5FF" BlurRadius="8" ShadowDepth="0" Opacity="0.6"/></Path.Effect>
+                            </Path>
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock x:Name="TxtCpu" Text="0%" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Foreground="#F8FAFC"/>
+                                <TextBlock x:Name="TxtCpuMhz" Text="0.0G" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="8" Foreground="#5E7488"/>
+                            </StackPanel>
                         </Grid>
-                        <TextBlock Text="RYZEN CPU" HorizontalAlignment="Center" FontSize="10.5" FontWeight="Bold" Foreground="#94A3B8"/>
+                        <TextBlock Text="RYZEN CPU" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="#94A3B8" Margin="0,2,0,0"/>
                     </StackPanel>
                     <StackPanel HorizontalAlignment="Center">
-                        <Grid Width="82" Height="82">
-                            <Ellipse Width="68" Height="68" Stroke="#1E293B" StrokeThickness="6"/>
-                            <Path x:Name="ArcGpu" Stroke="#A855F7" StrokeThickness="6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                            <TextBlock x:Name="TxtGpu" Text="0%" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="Consolas" FontSize="13.5" FontWeight="Bold" Foreground="#F8FAFC"/>
+                        <Grid Width="86" Height="86">
+                            <Ellipse Width="78" Height="78" Stroke="#14233B" StrokeThickness="8"/>
+                            <Ellipse Width="60" Height="60" Stroke="#1A2A44" StrokeThickness="1"/>
+                            <Path x:Name="ArcGpu" Stroke="#A855F7" StrokeThickness="7" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                                <Path.Effect><DropShadowEffect Color="#FFA855F7" BlurRadius="8" ShadowDepth="0" Opacity="0.6"/></Path.Effect>
+                            </Path>
+                            <TextBlock x:Name="TxtGpu" Text="0%" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Foreground="#F8FAFC"/>
                         </Grid>
-                        <TextBlock Text="780M GPU" HorizontalAlignment="Center" FontSize="10.5" FontWeight="Bold" Foreground="#94A3B8"/>
+                        <TextBlock Text="780M GPU" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="#94A3B8" Margin="0,2,0,0"/>
                     </StackPanel>
                     <StackPanel HorizontalAlignment="Center">
-                        <Grid Width="82" Height="82">
-                            <Ellipse Width="68" Height="68" Stroke="#1E293B" StrokeThickness="6"/>
-                            <Path x:Name="ArcRam" Stroke="#3B82F6" StrokeThickness="6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                            <TextBlock x:Name="TxtRam" Text="0%" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="Consolas" FontSize="13.5" FontWeight="Bold" Foreground="#F8FAFC"/>
+                        <Grid Width="86" Height="86">
+                            <Ellipse Width="78" Height="78" Stroke="#14233B" StrokeThickness="8"/>
+                            <Ellipse Width="60" Height="60" Stroke="#1A2A44" StrokeThickness="1"/>
+                            <Path x:Name="ArcRam" Stroke="#3B82F6" StrokeThickness="7" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                                <Path.Effect><DropShadowEffect Color="#FF3B82F6" BlurRadius="8" ShadowDepth="0" Opacity="0.6"/></Path.Effect>
+                            </Path>
+                            <TextBlock x:Name="TxtRam" Text="0%" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Foreground="#F8FAFC"/>
                         </Grid>
-                        <TextBlock Text="UNIFIED RAM" HorizontalAlignment="Center" FontSize="10.5" FontWeight="Bold" Foreground="#94A3B8"/>
+                        <TextBlock Text="UNIFIED RAM" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="#94A3B8" Margin="0,2,0,0"/>
                     </StackPanel>
                     <StackPanel HorizontalAlignment="Center">
-                        <Grid Width="82" Height="82">
-                            <Ellipse Width="68" Height="68" Stroke="#1E293B" StrokeThickness="6"/>
-                            <Path x:Name="ArcMl" Stroke="#10B981" StrokeThickness="6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                            <TextBlock x:Name="TxtMl" Text="100" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="Consolas" FontSize="13.5" FontWeight="Bold" Foreground="#34D399"/>
+                        <Grid Width="86" Height="86">
+                            <Ellipse Width="78" Height="78" Stroke="#14233B" StrokeThickness="8"/>
+                            <Ellipse Width="60" Height="60" Stroke="#1A2A44" StrokeThickness="1"/>
+                            <Path x:Name="ArcMl" Stroke="#10B981" StrokeThickness="7" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                                <Path.Effect><DropShadowEffect Color="#FF10B981" BlurRadius="8" ShadowDepth="0" Opacity="0.6"/></Path.Effect>
+                            </Path>
+                            <TextBlock x:Name="TxtMl" Text="100" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Foreground="#34D399"/>
                         </Grid>
-                        <TextBlock x:Name="TxtMlLabel" Text="ML NOMINAL" HorizontalAlignment="Center" FontSize="10.5" FontWeight="Bold" Foreground="#34D399"/>
+                        <TextBlock x:Name="TxtMlLabel" Text="ML NOMINAL" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="#34D399" Margin="0,2,0,0"/>
                     </StackPanel>
                 </UniformGrid>
 
-                <!-- Memory & Power -->
-                <Border Grid.Row="3" Background="#CC0F172A" CornerRadius="8" Padding="11,8" Margin="0,0,0,10">
+                <!-- Telemetry: Memory, Clock & Power -->
+                <Border Grid.Row="3" Background="{StaticResource CardGlass}" BorderBrush="#2248617A" BorderThickness="1" CornerRadius="9" Padding="12,9" Margin="0,0,0,10">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -132,23 +330,34 @@ try {
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0">
                             <TextBlock x:Name="TxtVram" Text="VRAM: 0.0D / 0.0S GB" FontFamily="Consolas" FontSize="11.5" Foreground="#E2E8F0"/>
-                            <TextBlock x:Name="TxtWsl"  Text="RAM: 0/0G | WSL: 0.0G" FontFamily="Consolas" FontSize="11.5" Foreground="#94A3B8" Margin="0,3,0,0"/>
+                            <TextBlock x:Name="TxtWsl"  Text="RAM: 0/0G | WSL: 0.0G" FontFamily="Consolas" FontSize="11.5" Foreground="#94A3B8" Margin="0,4,0,0"/>
+                            <TextBlock x:Name="TxtClock" Text="CLOCK: 0.00 GHz" FontFamily="Consolas" FontSize="11.5" Foreground="#94A3B8" Margin="0,4,0,0"/>
                         </StackPanel>
                         <StackPanel Grid.Column="1" HorizontalAlignment="Right">
                             <TextBlock x:Name="TxtPower" Text="AC 100%" FontFamily="Consolas" FontSize="11.5" Foreground="#34D399" HorizontalAlignment="Right"/>
-                            <TextBlock x:Name="TxtWifi"  Text="WI-FI: OK" FontFamily="Consolas" FontSize="11.5" Foreground="#38BDF8" HorizontalAlignment="Right" Margin="0,3,0,0"/>
+                            <TextBlock x:Name="TxtWifi"  Text="WI-FI: OK" FontFamily="Consolas" FontSize="11.5" Foreground="#38BDF8" HorizontalAlignment="Right" Margin="0,4,0,0"/>
+                            <TextBlock x:Name="TxtLink"  Text="LINK: SYNCING" FontFamily="Consolas" FontSize="11.5" Foreground="#64748B" HorizontalAlignment="Right" Margin="0,4,0,0"/>
                         </StackPanel>
                     </Grid>
                 </Border>
 
+                <!-- System Diagnostics / Anomaly readout -->
+                <Border Grid.Row="4" Background="{StaticResource CardGlass}" BorderBrush="#2248617A" BorderThickness="1" CornerRadius="9" Padding="12,8" Margin="0,0,0,10">
+                    <DockPanel>
+                        <TextBlock x:Name="TxtMlSamples" DockPanel.Dock="Right" Text="0 SMP" FontFamily="Consolas" FontSize="10.5" FontWeight="Bold" Foreground="#5E7488" VerticalAlignment="Center"/>
+                        <TextBlock Text="DIAGNOSTICS" DockPanel.Dock="Left" FontFamily="Consolas" FontSize="10.5" FontWeight="Bold" Foreground="#64748B" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TxtAnomaly" Text="ALL SYSTEMS NOMINAL" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#34D399" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Border>
+
                 <!-- Ollama, Gateways & Fleet -->
-                <Border Grid.Row="4" Background="#CC0F172A" CornerRadius="8" Padding="11,8" Margin="0,0,0,10">
+                <Border Grid.Row="5" Background="{StaticResource CardGlass}" BorderBrush="#2248617A" BorderThickness="1" CornerRadius="9" Padding="12,9" Margin="0,0,0,10">
                     <StackPanel>
-                        <DockPanel Margin="0,0,0,4">
+                        <DockPanel Margin="0,0,0,5">
                             <TextBlock x:Name="TxtOllamaGpu" DockPanel.Dock="Right" Text="OFFLINE" FontFamily="Consolas" FontSize="11.5" FontWeight="Bold" Foreground="#FBBF24"/>
-                            <TextBlock x:Name="TxtOllamaModel" Text="OLLAMA: Idle" FontFamily="Consolas" FontSize="11.5" Foreground="#E2E8F0"/>
+                            <TextBlock x:Name="TxtOllamaModel" Text="OLLAMA: Idle" FontFamily="Consolas" FontSize="11.5" Foreground="#E2E8F0" TextTrimming="CharacterEllipsis"/>
                         </DockPanel>
-                        <DockPanel Margin="0,0,0,6">
+                        <DockPanel Margin="0,0,0,7">
                             <TextBlock x:Name="TxtPort1339" DockPanel.Dock="Right" Text="1339: FREE" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#C4B5FD"/>
                             <TextBlock x:Name="TxtGate3001" Text=":3001: -- | :31415: --" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8"/>
                         </DockPanel>
@@ -170,49 +379,73 @@ try {
                 </Border>
 
                 <!-- Tier 1 Approval -->
-                <Border Grid.Row="5" x:Name="PanelApproval" Visibility="Collapsed" Background="#3B2405" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,10">
+                <Border Grid.Row="6" x:Name="PanelApproval" Visibility="Collapsed" Background="#3B2405" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="9" Padding="11" Margin="0,0,0,10">
                     <StackPanel>
                         <TextBlock x:Name="TxtApprovalTitle" Text="TIER-1 APPROVAL REQUIRED" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#FCD34D"/>
                         <TextBlock x:Name="TxtApprovalDesc" Text="" FontSize="11" Foreground="#FEF3C7" TextWrapping="Wrap" Margin="0,2,0,6"/>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                            <Button x:Name="BtnApprove" Content="APPROVE" FontSize="10.5" FontWeight="Bold" Background="#059669" Foreground="White" BorderThickness="0" Padding="10,4" Margin="0,0,6,0" Cursor="Hand"/>
-                            <Button x:Name="BtnDismiss" Content="DISMISS" FontSize="10.5" FontWeight="Bold" Background="#475569" Foreground="White" BorderThickness="0" Padding="10,4" Cursor="Hand"/>
+                            <Button x:Name="BtnApprove" Content="APPROVE" Background="#059669" Foreground="White" BorderBrush="#5510B981" Padding="12,5" Margin="0,0,6,0" Cursor="Hand"/>
+                            <Button x:Name="BtnDismiss" Content="DISMISS" Background="#475569" Foreground="White" BorderBrush="#5564748B" Padding="12,5" Cursor="Hand"/>
                         </StackPanel>
                     </StackPanel>
                 </Border>
 
                 <!-- Prompt & Buttons -->
-                <Grid Grid.Row="6" Margin="0,0,0,8">
+                <Grid Grid.Row="7" Margin="0,0,0,8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBox x:Name="TxtPrompt" Grid.Column="0" Background="#0B1220" Foreground="#F8FAFC" BorderBrush="#334155"
-                             Padding="8,6" FontFamily="Consolas" FontSize="12" Text="Ask Jarvis (local Ollama)..."/>
-                    <Button x:Name="BtnAsk" Grid.Column="1" Content="ASK" FontFamily="Consolas" FontSize="11" FontWeight="Bold"
-                            Background="#0284C7" Foreground="White" BorderThickness="0" Padding="12,6" Margin="6,0,0,0" Cursor="Hand"/>
-                    <Button x:Name="BtnCopyReply" Grid.Column="2" Content="COPY" FontFamily="Consolas" FontSize="11" FontWeight="Bold"
-                            Background="#1E293B" Foreground="#E2E8F0" BorderBrush="#475569" BorderThickness="1" Padding="10,6" Margin="6,0,0,0" Cursor="Hand"/>
+                    <TextBox x:Name="TxtPrompt" Grid.Column="0" Background="#CC081222" BorderBrush="#3348617A"
+                             Padding="9,7" FontFamily="Consolas" FontSize="12" Text="Ask Jarvis (local Ollama)..."/>
+                    <Button x:Name="BtnAsk" Grid.Column="1" Content="ASK" Background="#0284C7" Foreground="White" BorderBrush="#5538BDF8" Padding="14,7" Margin="6,0,0,0" Cursor="Hand"/>
+                    <Button x:Name="BtnCopyReply" Grid.Column="2" Content="COPY" Background="#1E293B" Foreground="#E2E8F0" BorderBrush="#5564748B" Padding="11,7" Margin="6,0,0,0" Cursor="Hand"/>
                 </Grid>
 
                 <!-- Selectable, Copyable Reply Box -->
-                <TextBox x:Name="TxtJarvisReply" Grid.Row="7" IsReadOnly="True" TextWrapping="Wrap"
-                         VerticalScrollBarVisibility="Auto" Background="#050A14" Foreground="#93C5FD"
-                         BorderBrush="#1E293B" BorderThickness="1" Padding="8,6" FontFamily="Consolas"
-                         FontSize="11" Margin="0,0,0,8"
-                         Text="Ready. Click SYNC WIRES to reconcile ports, ADB fleet, MCP &amp; ReMoni wires, or ask Jarvis and click COPY."/>
+                <TextBox x:Name="TxtJarvisReply" Grid.Row="8" IsReadOnly="True" TextWrapping="Wrap"
+                         VerticalScrollBarVisibility="Auto" Background="#CC040A16" Foreground="#9FD0FF"
+                         BorderBrush="#2248617A" BorderThickness="1" Padding="9,7" FontFamily="Consolas"
+                         FontSize="11.5" Margin="0,0,0,8"
+                         Text="Ready. Click SYNC WIRES to reconcile ports, ADB fleet, MCP and ReMoni wires, or ask Jarvis and click COPY."/>
 
-                <TextBlock Grid.Row="8" x:Name="TxtAudit" Text="Audit: Ready" FontFamily="Consolas" FontSize="10" Foreground="#64748B" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Grid.Row="9" x:Name="TxtAudit" Text="Audit: Ready" FontFamily="Consolas" FontSize="10" Foreground="#5E7488" TextTrimming="CharacterEllipsis"/>
             </Grid>
         </Border>
 
-        <Grid x:Name="PanelOrb" Visibility="Collapsed" Width="88" Height="88" Cursor="Hand">
-            <Ellipse x:Name="OrbOuter" Width="82" Height="82" Fill="#F0070D19" Stroke="#00F0FF" StrokeThickness="2.8"/>
-            <Ellipse Width="62" Height="62" Stroke="#4400F0FF" StrokeThickness="1.2"/>
+        <!-- ===================== ARC-REACTOR ORB ===================== -->
+        <Grid x:Name="PanelOrb" Visibility="Collapsed" Width="108" Height="108" Cursor="Hand">
+            <Ellipse Width="104" Height="104" Fill="#F0060C18"/>
+            <Ellipse x:Name="OrbOuter" Width="100" Height="100" Stroke="#00E5FF" StrokeThickness="2.4">
+                <Ellipse.Effect><DropShadowEffect Color="#FF00E5FF" BlurRadius="22" ShadowDepth="0" Opacity="0.7"/></Ellipse.Effect>
+            </Ellipse>
+            <!-- Rotating outer reticle -->
+            <Ellipse Width="90" Height="90" Stroke="#6600E5FF" StrokeThickness="2" StrokeDashArray="2 6" RenderTransformOrigin="0.5,0.5">
+                <Ellipse.RenderTransform><RotateTransform Angle="0"/></Ellipse.RenderTransform>
+                <Ellipse.Triggers>
+                    <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                        <BeginStoryboard><Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" From="0" To="360" Duration="0:0:12" RepeatBehavior="Forever"/>
+                        </Storyboard></BeginStoryboard>
+                    </EventTrigger>
+                </Ellipse.Triggers>
+            </Ellipse>
+            <!-- Counter-rotating inner reticle -->
+            <Ellipse Width="70" Height="70" Stroke="#55A855F7" StrokeThickness="1.6" StrokeDashArray="8 5" RenderTransformOrigin="0.5,0.5">
+                <Ellipse.RenderTransform><RotateTransform Angle="0"/></Ellipse.RenderTransform>
+                <Ellipse.Triggers>
+                    <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                        <BeginStoryboard><Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" From="360" To="0" Duration="0:0:9" RepeatBehavior="Forever"/>
+                        </Storyboard></BeginStoryboard>
+                    </EventTrigger>
+                </Ellipse.Triggers>
+            </Ellipse>
+            <Ellipse Width="52" Height="52" Stroke="#3300E5FF" StrokeThickness="1"/>
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                <TextBlock Text="JARVIS" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="10.5" FontWeight="Bold" Foreground="#00F0FF"/>
-                <TextBlock x:Name="TxtOrbStat" Text="100%" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="11.5" FontWeight="Bold" Foreground="#34D399"/>
+                <TextBlock Text="JARVIS" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#00E5FF"/>
+                <TextBlock x:Name="TxtOrbStat" Text="100%" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="13" FontWeight="Bold" Foreground="#34D399"/>
             </StackPanel>
         </Grid>
     </Grid>
@@ -270,6 +503,11 @@ try {
     $BtnCopyReply     = $window.FindName('BtnCopyReply')
     $TxtJarvisReply   = $window.FindName('TxtJarvisReply')
     $TxtAudit         = $window.FindName('TxtAudit')
+    $TxtCpuMhz        = $window.FindName('TxtCpuMhz')
+    $TxtClock         = $window.FindName('TxtClock')
+    $TxtLink          = $window.FindName('TxtLink')
+    $TxtAnomaly       = $window.FindName('TxtAnomaly')
+    $TxtMlSamples     = $window.FindName('TxtMlSamples')
 
     # Taskbar Tray Icon setup
     $bmp = New-Object System.Drawing.Bitmap 16, 16
@@ -303,7 +541,8 @@ try {
         $TxtJarvisReply.Text = 'Synchronizing wires (ports, fleet ADB, MCP, ReMoni)...'
         try {
             $res = Invoke-RestMethod -Uri "$ApiBase/sync-wires" -Method Post -TimeoutSec 15
-            Sync-JarvisHistory
+            $summary = if ($res.summary) { [string]$res.summary } elseif ($res.reply) { [string]$res.reply } else { 'Wire sync complete.' }
+            $TxtJarvisReply.Text = $summary
             $TxtAudit.Text = "[$(Get-Date -Format 'HH:mm:ss')] Wire sync complete."
         } catch {
             $TxtJarvisReply.Text = "Wire sync error: $($_.Exception.Message)"
@@ -480,7 +719,16 @@ try {
         Update-Heartbeat
 
         if ($null -ne $script:AskAsync -and $script:AskAsync.IsCompleted) {
-            try { $null = ($script:AskPS.EndInvoke($script:AskAsync) | Select-Object -Last 1); Sync-JarvisHistory }
+            try {
+                $reply = [string]($script:AskPS.EndInvoke($script:AskAsync) | Select-Object -Last 1)
+                if (-not [string]::IsNullOrWhiteSpace($reply)) {
+                    $TxtJarvisReply.Text = $reply.Trim()
+                    $TxtJarvisReply.ScrollToHome()
+                    $TxtAudit.Text = "[$(Get-Date -Format 'HH:mm:ss')] Jarvis replied ($($reply.Length) chars)."
+                } else {
+                    $TxtJarvisReply.Text = 'Jarvis returned an empty reply.'
+                }
+            }
             catch { $TxtJarvisReply.Text = "Jarvis error: $($_.Exception.Message)" }
             finally {
                 $script:AskPS.Dispose(); $script:AskPS = $null; $script:AskAsync = $null
@@ -502,9 +750,42 @@ try {
             $TxtOrbStat.Text = "$([Math]::Round($s.ml.health))%"
             $notifyIcon.Text = "Jarvis ML $([Math]::Round($s.ml.health))% ($($s.ml.status))"
 
+            # CPU clock readout (under the CPU gauge and in the telemetry line)
+            $cpuGhz = [Math]::Round(([double]$s.cpu_mhz / 1000.0), 2)
+            if ($TxtCpuMhz) { $TxtCpuMhz.Text = ("{0:0.0}G" -f $cpuGhz) }
+            if ($TxtClock)  { $TxtClock.Text  = ("CLOCK: {0:0.00} GHz" -f $cpuGhz) }
+
+            # Link freshness: how stale is the telemetry snapshot
+            if ($TxtLink) {
+                $ageSec = [Math]::Max(0, [int]([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 1000.0 - [double]$s.timestamp))
+                if ($ageSec -le 4) {
+                    $TxtLink.Text = "LINK: LIVE ${ageSec}s"
+                    $TxtLink.Foreground = Set-Brush '#34D399'
+                } elseif ($ageSec -le 15) {
+                    $TxtLink.Text = "LINK: LAGGING ${ageSec}s"
+                    $TxtLink.Foreground = Set-Brush '#FBBF24'
+                } else {
+                    $TxtLink.Text = "LINK: STALE ${ageSec}s"
+                    $TxtLink.Foreground = Set-Brush '#F87171'
+                }
+            }
+
+            # Diagnostics: ML anomaly feed and sample count
+            if ($TxtMlSamples) { $TxtMlSamples.Text = "$([int]$s.ml.samples) SMP" }
+            if ($TxtAnomaly) {
+                $anoms = @($s.ml.anomalies)
+                if ($anoms.Count -gt 0) {
+                    $TxtAnomaly.Text = (($anoms | Select-Object -First 3) -join '  |  ').ToUpper()
+                    $TxtAnomaly.Foreground = Set-Brush '#FBBF24'
+                } else {
+                    $TxtAnomaly.Text = 'ALL SYSTEMS NOMINAL'
+                    $TxtAnomaly.Foreground = Set-Brush '#34D399'
+                }
+            }
+
             $mlColor = switch ($s.ml.status) {
                 'NOMINAL'     { '#10B981' }
-                'CALIBRATING' { '#00F0FF' }
+                'CALIBRATING' { '#00E5FF' }
                 'WATCH'       { '#F59E0B' }
                 default       { '#EF4444' }
             }
@@ -526,7 +807,13 @@ try {
 
             if ($s.ollama.online) {
                 $TxtOllamaModel.Text = "OLLAMA: $($s.ollama.model)"
-                $TxtOllamaGpu.Text   = if ($s.ollama.model -eq 'Idle') { 'VULKAN READY' } else { "$($s.ollama.gpu_pct)% GPU" }
+                if ($s.ollama.model -eq 'Idle') {
+                    $TxtOllamaGpu.Text = 'VULKAN READY'
+                } else {
+                    $vg = [Math]::Round([double]$s.ollama.vram_gb, 1)
+                    $backend = if ($s.ollama.cpu_fallback) { 'CPU' } else { 'GPU' }
+                    $TxtOllamaGpu.Text = "$($s.ollama.gpu_pct)% $backend | ${vg}G"
+                }
             } else {
                 $TxtOllamaModel.Text = 'OLLAMA: Stopped'
                 $TxtOllamaGpu.Text   = 'OFFLINE'
@@ -538,7 +825,7 @@ try {
 
             $s22 = $s.fleet.s22u
             $DotS22.Fill = Set-Brush $(if ($s22.adb) { '#10B981' } elseif ($s22.tcp) { '#F59E0B' } else { '#EF4444' })
-            $TxtS22.Text = "S22U: $(if ($s22.adb) { 'ADB OK' } elseif ($s22.tcp) { '#F59E0B' } else { '#EF4444' })"
+            $TxtS22.Text = "S22U: $(if ($s22.adb) { 'ADB OK' } elseif ($s22.tcp) { 'TCP ONLY' } else { 'OFFLINE' })"
 
             $BtnHealToggle.Content = if ($s.auto_heal_enabled) { 'HEAL: ON' } else { 'HEAL: OFF' }
             $TxtAudit.Text = $s.last_audit
@@ -1036,7 +1323,8 @@ function Start-Qwen4Uncensored1339 {
         [string]$Mode = "CpuOnly",
         [int]$ContextSize = 2048
     )
-    $scriptFile = Join-Path $PSScriptRoot "Start-Qwen4-1339.ps1"
+    $scriptRoot = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $PSCommandPath }
+    $scriptFile = Join-Path $scriptRoot 'Start-Qwen4-1339.ps1'
     if (-not (Test-Path -LiteralPath $scriptFile)) {
         throw "Launcher not found: $scriptFile"
     }
