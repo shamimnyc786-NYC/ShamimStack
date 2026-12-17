@@ -22,6 +22,8 @@ wheels/
 id_ed25519*
 secrets/
 gemini_digest/smtp_cred.xml
+# Local API-client config (holds a private api_key, machine-specific base_url)
+/atomic_config.json
 
 # Runtime state, databases, and logs
 state/

@@ -42,21 +42,33 @@ _DASHES = (_EM_DASH, _EN_DASH)
 # ---- check 2: disclosure (no escape) ---------------------------------------
 # The maintainer identifiers to scan for are assembled from fragments so this
 # file does not itself contain the plaintext email or username it forbids
-# (rule 2). Extend the (user, email-local, email-domain) below per maintainer.
-_MAINT_USER = "Mat" + "lan"
-_MAINT_EMAIL = "thei" + "lige" + "@" + "gmail" + "." + "com"
+# (rule 2). Add a (user-dir name, email-local, email-domain) tuple per
+# maintainer whose identity must never leak into a tracked file.
+_MAINTAINERS = [
+    ("Sha" + "mim", "Sha" + "mimnyc" + "786", "gmail" + "." + "com"),
+]
+
+# Secret formats, scanned everywhere with no escape. The patterns are regexes,
+# not literal keys, so this file carries no real secret of its own.
 _DISCLOSURE = [
-    re.compile(re.escape(_MAINT_EMAIL), re.IGNORECASE),
-    re.compile(
-        r"[A-Za-z]:[\\/]Users[\\/]" + _MAINT_USER + r"\b", re.IGNORECASE
-    ),  # user dir
-    re.compile(r"[\\/]Users[\\/]" + _MAINT_USER + r"\b"),  # unix-style
-    # actual secrets
     re.compile(r"\bghp_[A-Za-z0-9]{20,}"),
     re.compile(r"\bsk-[A-Za-z0-9]{20,}"),
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\bfreellmapi-[A-Za-z0-9]{20,}"),
     re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----"),
 ]
+
+# Per-maintainer identifiers: personal email, and the username used as a path
+# component in a Windows users directory or a unix one.
+for _user, _local, _domain in _MAINTAINERS:
+    _email = _local + "@" + _domain
+    _DISCLOSURE.extend(
+        [
+            re.compile(re.escape(_email), re.IGNORECASE),
+            re.compile(r"[A-Za-z]:[\\/]Users[\\/]" + _user + r"\b", re.IGNORECASE),
+            re.compile(r"[\\/]Users[\\/]" + _user + r"\b"),
+        ]
+    )
 
 # ---- check 3: absolute paths in code/config (escapable) --------------------
 _CODE_EXTS = {
