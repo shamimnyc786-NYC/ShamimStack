@@ -31,3 +31,16 @@ The APK is at `app/build/outputs/apk/debug/app-debug.apk`. Copy it to the phone
 Install Tailscale on the phone and sign in to the same account. Open the app,
 tap Settings, enter the Serve URL, and save. The status line shows Connected
 when `/health` answers.
+
+## Easy connection
+
+On the PC that runs Jarvis, run once:
+
+    pwsh scripts/Start-JarvisRemote.ps1 -Install
+
+This starts the proxy and publishes it to your tailnet at every Windows login.
+Run it once without `-Install` to print the Server URL and copy a one-tap link
+(`jarvisremote://connect?url=...`) to the clipboard. Send that link to your
+phone and tap it, and the app fills in the address and connects. In the app you
+can also tap Settings, then Paste link, if the link is on the phone's clipboard.
+Remove the login start with `-Uninstall`.

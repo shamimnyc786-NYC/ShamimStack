@@ -1,6 +1,9 @@
 package dev.jarvisremote
 
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Button
 import android.widget.EditText
@@ -42,7 +45,39 @@ class MainActivity : AppCompatActivity() {
         scroll = findViewById(R.id.scroll)
         findViewById<Button>(R.id.sendButton).setOnClickListener { send() }
         findViewById<Button>(R.id.settingsButton).setOnClickListener { showSettings() }
-        if (baseUrl.isEmpty()) showSettings() else checkHealth()
+        val linked = intent?.data?.let { applyLink(it.toString()) } ?: false
+        if (baseUrl.isEmpty() && !linked) showSettings() else checkHealth()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.data?.let { applyLink(it.toString()) } == true) checkHealth()
+    }
+
+    /**
+     * Accepts either a jarvisremote://connect?url=...&token=... link (printed by
+     * scripts/Start-JarvisRemote.ps1) or a plain https URL. Returns true if it
+     * stored a server address.
+     */
+    private fun applyLink(text: String): Boolean {
+        val t = text.trim()
+        val uri = Uri.parse(t)
+        val isLink = uri.scheme == "jarvisremote"
+        val url = when {
+            isLink -> uri.getQueryParameter("url")
+            t.startsWith("https://") || t.startsWith("http://") -> t
+            else -> null
+        } ?: return false
+        val tok = if (isLink) uri.getQueryParameter("token") ?: "" else token
+        prefs.edit().putString("url", url).putString("token", tok).apply()
+        return true
+    }
+
+    private fun pasteFromClipboard() {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val text = cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+        if (applyLink(text)) checkHealth() else status.text = "Clipboard has no Jarvis link"
     }
 
     override fun onDestroy() {
@@ -75,6 +110,7 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle(R.string.settings)
             .setView(box)
+            .setNeutralButton(R.string.paste) { _, _ -> pasteFromClipboard() }
             .setPositiveButton(R.string.save) { _, _ ->
                 prefs.edit()
                     .putString("url", url.text.toString())
