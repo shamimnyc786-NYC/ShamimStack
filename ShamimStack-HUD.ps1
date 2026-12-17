@@ -1,8 +1,8 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$pwshBin = if (Test-Path -LiteralPath 'C:\Program Files\PowerShell\7\pwsh.exe') { # hygiene-ok: standard PowerShell 7 install location, guarded by the Get-Command fallback below
-    'C:\Program Files\PowerShell\7\pwsh.exe' # hygiene-ok: standard PowerShell 7 install location
+$pwshBin = if (Test-Path -LiteralPath "$env:ProgramFiles\PowerShell\7\pwsh.exe") {
+    "$env:ProgramFiles\PowerShell\7\pwsh.exe"
 } elseif ($null -ne (Get-Command pwsh.exe -ErrorAction SilentlyContinue)) {
     (Get-Command pwsh.exe).Source
 } else {

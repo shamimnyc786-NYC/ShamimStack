@@ -1,7 +1,7 @@
 #requires -Version 7.0
 [CmdletBinding()]
 param(
-    [string]$ModelPath = "C:\Users\Shamim\models--OpenUncensored--Qwen4-35B-A3B-Uncensored-GGUF\snapshots\81a0b3d826fcfb27cdc3a04ee91df94218a451d7\Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf",
+    [string]$ModelPath = $env:QWEN4_MODEL_PATH,
     [string]$LlamaExe = "",
     [string]$BindHost = "127.0.0.1",
     [int]$Port = 1339,
@@ -20,7 +20,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$oldAndroidPluginExe = "C:\Program Files\Android\Android Studio\plugins\gemini\resources\llamacpp\llama-server.exe"
+$oldAndroidPluginExe = "$env:ProgramFiles\Android\Android Studio\plugins\gemini\resources\llamacpp\llama-server.exe"
 $mutexName = "Global\Jarvis_LlamaServer_$Port"
 $createdNew = $false
 $mutex = [System.Threading.Mutex]::new($true, $mutexName, [ref]$createdNew)
@@ -61,15 +61,15 @@ try {
         $cmdExe = Get-Command "llama-server.exe" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
         if ($cmdExe) { $pool += $cmdExe }
         $pool += @(
-            "C:\Users\Shamim\Tools\llamacpp\llama-server.exe",
-            "C:\Users\Shamim\Tools\llama.cpp\llama-server.exe",
-            "C:\Users\Shamim\ShamimStack\llamacpp\llama-server.exe",
-            "C:\Users\Shamim\AppData\Local\JARVIS\bin\llama-server.exe",
-            "C:\Users\Shamim\AppData\Local\llama-cpp-vulkan\llama-server.exe",
-            "C:\llama.cpp\llama-server.exe"
+            "$HOME\Tools\llamacpp\llama-server.exe",
+            "$HOME\Tools\llama.cpp\llama-server.exe",
+            (Join-Path $PSScriptRoot "llamacpp\llama-server.exe"),
+            "$env:LOCALAPPDATA\JARVIS\bin\llama-server.exe",
+            "$env:LOCALAPPDATA\llama-cpp-vulkan\llama-server.exe",
+            "$HOME\llama.cpp\llama-server.exe"
         )
 
-        $scanned = Get-ChildItem -Path "C:\Users\Shamim", "C:\Program Files" -Filter "llama-server.exe" -Depth 5 -Recurse -ErrorAction SilentlyContinue |
+        $scanned = Get-ChildItem -Path $HOME, $env:ProgramFiles -Filter "llama-server.exe" -Depth 5 -Recurse -ErrorAction SilentlyContinue |
             Select-Object -ExpandProperty FullName
         if ($scanned) { $pool += $scanned }
 
@@ -111,8 +111,8 @@ try {
         } catch { }
     }
 
-    if (-not (Test-Path -LiteralPath $ModelPath)) {
-        $modelParent = "C:\Users\Shamim\models--OpenUncensored--Qwen4-35B-A3B-Uncensored-GGUF"
+    if ([string]::IsNullOrWhiteSpace($ModelPath) -or -not (Test-Path -LiteralPath $ModelPath)) {
+        $modelParent = Join-Path $HOME "models--OpenUncensored--Qwen4-35B-A3B-Uncensored-GGUF"
         $foundBlob = Get-ChildItem -Path $modelParent -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 1GB } | Select-Object -First 1
         if ($foundBlob) {
             $ModelPath = $foundBlob.FullName

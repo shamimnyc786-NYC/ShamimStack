@@ -205,9 +205,9 @@ function Find-1339Launcher {
         "$HOME",
         "$HOME\Desktop",
         "$HOME\Documents",
-        "C:\ShamimStack",
-        "C:\AI",
-        "C:\LLM"
+        "C:\ShamimStack",  # hygiene-ok: optional fixed-drive workspace root, scanned only if present
+        "C:\AI",            # hygiene-ok: optional fixed-drive workspace root, scanned only if present
+        "C:\LLM"            # hygiene-ok: optional fixed-drive workspace root, scanned only if present
     ) | Where-Object { Test-Path $_ }
 
     # 1. Look specifically for *1339*.ps1 (e.g., Start-Qwen4-1339.ps1)
@@ -256,7 +256,7 @@ function Find-1339Launcher {
         $TxtCommand.Text = "`"$llamaExe`" -m `"$gguf`" --host 127.0.0.1 --port 1339 -ngl 12 -c 4096"
         Write-GuiLog "Built direct llama-server command using: $gguf"
     } elseif ($llamaExe) {
-        $TxtCommand.Text = "`"$llamaExe`" -m `"C:\Path\To\Model.gguf`" --host 127.0.0.1 --port 1339 -ngl 12"
+        $TxtCommand.Text = "`"$llamaExe`" -m `"C:\Path\To\Model.gguf`" --host 127.0.0.1 --port 1339 -ngl 12"  # hygiene-ok: placeholder path the user edits
         Write-GuiLog "Found llama-server.exe ($llamaExe), but could not auto-locate GGUF. Edit model path above."
     } else {
         $TxtCommand.Text = ""
@@ -429,7 +429,7 @@ $UiTimer.Add_Tick({
             $script:BenchmarkSW.Stop()
             $code = $script:ManagedProc.ExitCode
             Write-GuiLog "VERDICT: Backend process exited prematurely after ${elapsed}s (ExitCode: $code)."
-            $LblVerdict.Text = "❌ CRASHED AT ${elapsed}s (Exit $code) — Check [ERR] lines above (missing GGUF path, OOM, or Vulkan init error)."
+            $LblVerdict.Text = "❌ CRASHED AT ${elapsed}s (Exit $code) - Check [ERR] lines above (missing GGUF path, OOM, or Vulkan init error)."
             $LblVerdict.Foreground = "#F85149"
             Update-ProcessGrid
             return
@@ -450,10 +450,10 @@ $UiTimer.Add_Tick({
                     $script:BenchmarkSW.Stop()
                     Write-GuiLog "SUCCESS! /v1/models responded HTTP 200 in ${elapsed}s -> $json"
                     if ($elapsed -le 75.0) {
-                        $LblVerdict.Text = "✅ ONLINE IN ${elapsed}s (Under 150s limit!) — Port :1339 is ready; type 'upgrade' in JARVIS now."
+                        $LblVerdict.Text = "✅ ONLINE IN ${elapsed}s (Under 150s limit!) - Port :1339 is ready; type 'upgrade' in JARVIS now."
                         $LblVerdict.Foreground = "#3FB950"
                     } else {
-                        $LblVerdict.Text = "⚠ ONLINE IN ${elapsed}s (Exceeded 150s JARVIS timeout!) — Increase JARVIS auto-start timeout > $([math]::Ceiling($elapsed + 15))s or unload Ollama first."
+                        $LblVerdict.Text = "⚠ ONLINE IN ${elapsed}s (Exceeded 150s JARVIS timeout!) - Increase JARVIS auto-start timeout > $([math]::Ceiling($elapsed + 15))s or unload Ollama first."
                         $LblVerdict.Foreground = "#D29922"
                     }
                     Update-ProcessGrid
