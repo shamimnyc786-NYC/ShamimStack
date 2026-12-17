@@ -1,7 +1,7 @@
 import py_compile
 from pathlib import Path
 
-target = Path(r"C:\Users\Shamim\ShamimStack\hud_engine.py")
+target = Path(__file__).resolve().parent / "hud_engine.py"
 src = target.read_text(encoding="utf-8")
 
 old_wifi_probe = """            pwsh_bin = shutil.which("pwsh") or shutil.which("powershell")

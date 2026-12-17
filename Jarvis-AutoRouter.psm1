@@ -53,9 +53,9 @@ function Start-Qwen4Port1339Fallback {
     )
 
     $candidates = @(
-        'C:\Users\Shamim\ShamimStack\Start-Qwen4-1339.ps1',
-        'C:\Users\Shamim\ShamimStack\jarvis\Start-Qwen4-1339.ps1',
-        'C:\Users\Shamim\Tools\Start-Qwen4-1339.ps1'
+        (Join-Path $PSScriptRoot 'Start-Qwen4-1339.ps1'),
+        (Join-Path $PSScriptRoot 'jarvis\Start-Qwen4-1339.ps1'),
+        "$HOME\Tools\Start-Qwen4-1339.ps1"
     )
     $launcher = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 
@@ -63,7 +63,7 @@ function Start-Qwen4Port1339Fallback {
         Start-Process -FilePath 'pwsh' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $launcher) -WindowStyle Minimized | Out-Null
     } else {
         $llamaExe = Get-Command llama-server.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1
-        $ggufFile = Get-ChildItem -Path 'C:\Users\Shamim\ShamimStack' -Filter '*Qwen4*35B*A3B*.gguf' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+        $ggufFile = Get-ChildItem -Path $PSScriptRoot -Filter '*Qwen4*35B*A3B*.gguf' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
 
         if ($llamaExe -and $ggufFile) {
             $llamaArgs = @('--host', '127.0.0.1', '--port', '1339', '-m', $ggufFile.FullName, '-ngl', '999')
@@ -108,7 +108,7 @@ function Invoke-AdbWatchdogHeal {
             'Galaxy A56'  = '100.80.120.118:5555'
             'Galaxy S22U' = '100.83.234.40:5555'
         },
-        [string]$LockPath = 'C:\Users\Shamim\ShamimStack\adb_deploy.lock'
+        [string]$LockPath = (Join-Path $PSScriptRoot 'adb_deploy.lock')
     )
 
     if (Test-Path -LiteralPath $LockPath) {

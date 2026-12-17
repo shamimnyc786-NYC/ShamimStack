@@ -5,7 +5,7 @@ import datetime
 import shutil
 from pathlib import Path
 
-TARGET = Path(r"C:\Users\Shamim\ShamimStack\hud_engine.py")
+TARGET = Path(__file__).resolve().parent / "hud_engine.py"
 if not TARGET.exists():
     raise FileNotFoundError(f"Missing target file: {TARGET}")
 
