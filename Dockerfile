@@ -38,6 +38,8 @@ RUN groupadd --system app \
     && chown app:app /home/app /data
 COPY --link --from=builder /opt/venv /opt/venv
 COPY --chown=app:app hud_engine.py local_delegate.py stack_runtime.py chatgpt_relay.py ./
+COPY --chown=app:app config/providers.toml ./config/providers.toml
+COPY --chown=app:app jarvis_v2/jarvis_core/ ./jarvis_v2/jarvis_core/
 USER app
 
 STOPSIGNAL SIGTERM

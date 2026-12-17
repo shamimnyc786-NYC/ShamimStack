@@ -1,0 +1,459 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="J.A.R.V.I.S // Chief of Staff"
+        Width="980" Height="660" MinWidth="840" MinHeight="560"
+        WindowStyle="None" AllowsTransparency="True"
+        Background="Transparent" Topmost="True" ShowInTaskbar="True"
+        ResizeMode="CanResizeWithGrip" WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI" TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType" UseLayoutRounding="True" SnapsToDevicePixels="True">
+
+    <Window.Resources>
+        <LinearGradientBrush x:Key="PanelGlass" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#F4050B16" Offset="0"/>
+            <GradientStop Color="#F4081224" Offset="0.5"/>
+            <GradientStop Color="#F4050A14" Offset="1"/>
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="FrameStroke" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#CC00E5FF" Offset="0"/>
+            <GradientStop Color="#5538BDF8" Offset="0.5"/>
+            <GradientStop Color="#AA6366F1" Offset="1"/>
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="CardGlass" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#CC0B162C" Offset="0"/>
+            <GradientStop Color="#CC081122" Offset="1"/>
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="ArcCyan" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#FF22D3EE" Offset="0"/>
+            <GradientStop Color="#FF00E5FF" Offset="1"/>
+        </LinearGradientBrush>
+
+        <!-- Glass Button Chrome (WPF-safe property path animation) -->
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="#FFE6EDF3"/>
+            <Setter Property="Background" Value="#26132642"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="#4448617A"/>
+            <Setter Property="FontFamily" Value="Consolas"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome" CornerRadius="7"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                Padding="{TemplateBinding Padding}">
+                            <Border.Effect>
+                                <DropShadowEffect Color="#FF00E5FF" BlurRadius="0" ShadowDepth="0" Opacity="0"/>
+                            </Border.Effect>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#BB00E5FF"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Chrome" Storyboard.TargetProperty="(UIElement.Effect).(DropShadowEffect.BlurRadius)" To="12" Duration="0:0:0.15"/>
+                                            <DoubleAnimation Storyboard.TargetName="Chrome" Storyboard.TargetProperty="(UIElement.Effect).(DropShadowEffect.Opacity)" To="0.65" Duration="0:0:0.15"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Chrome" Storyboard.TargetProperty="(UIElement.Effect).(DropShadowEffect.BlurRadius)" To="0" Duration="0:0:0.2"/>
+                                            <DoubleAnimation Storyboard.TargetName="Chrome" Storyboard.TargetProperty="(UIElement.Effect).(DropShadowEffect.Opacity)" To="0" Duration="0:0:0.2"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.82"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Quick Prompt Chip Style -->
+        <Style x:Key="ChipBtn" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="Padding" Value="9,4"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="Background" Value="#220E2A47"/>
+            <Setter Property="Foreground" Value="#FF93C5FD"/>
+            <Setter Property="BorderBrush" Value="#4438BDF8"/>
+        </Style>
+
+        <!-- Action Dock Button Style -->
+        <Style x:Key="OpsBtn" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+            <Setter Property="FontSize" Value="11"/>
+        </Style>
+
+        <!-- Glass TextBox Chrome -->
+        <Style TargetType="TextBox">
+            <Setter Property="Foreground" Value="#FFF1F5FB"/>
+            <Setter Property="CaretBrush" Value="#FF00E5FF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="SelectionBrush" Value="#5500E5FF"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Field" CornerRadius="8"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="Field" Property="BorderBrush" Value="#BB00E5FF"/>
+                                <Setter TargetName="Field" Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect Color="#FF00E5FF" BlurRadius="10" ShadowDepth="0" Opacity="0.45"/>
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <!-- ===================== MAIN COMMAND CENTER ===================== -->
+        <Border x:Name="PanelFull" Background="{StaticResource PanelGlass}"
+                BorderBrush="{StaticResource FrameStroke}" BorderThickness="1.5"
+                CornerRadius="16" Margin="10" Padding="14">
+            <Border.Effect>
+                <DropShadowEffect Color="#FF00E5FF" BlurRadius="22" ShadowDepth="0" Opacity="0.25"/>
+            </Border.Effect>
+
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Corner Targeting Brackets -->
+                <Path Grid.Row="0" Grid.RowSpan="4" IsHitTestVisible="False" Data="M 0,20 L 0,0 L 20,0" Stroke="#CC00E5FF" StrokeThickness="2" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-3,-3,0,0"/>
+                <Path Grid.Row="0" Grid.RowSpan="4" IsHitTestVisible="False" Data="M 0,0 L 20,0 L 20,20" Stroke="#AA6366F1" StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-3,-3,0"/>
+                <Path Grid.Row="0" Grid.RowSpan="4" IsHitTestVisible="False" Data="M 0,0 L 0,20 L 20,20" Stroke="#AA6366F1" StrokeThickness="2" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-3,0,0,-3"/>
+                <Path Grid.Row="0" Grid.RowSpan="4" IsHitTestVisible="False" Data="M 20,0 L 20,20 L 0,20" Stroke="#CC00E5FF" StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-3"/>
+
+                <!-- ROW 0: DRAGGABLE HEADER BAR -->
+                <Border x:Name="HeaderDragBar" Grid.Row="0" Background="Transparent" Margin="0,0,0,8">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border x:Name="BadgeAcp" Background="#220F243D" BorderBrush="#4438BDF8" BorderThickness="1" CornerRadius="6" Padding="9,4" Margin="0,0,6,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="TxtBadgeAcp" Text="ACP: PROBING" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#FBBF24"/>
+                            </Border>
+                            <Border Background="#22064E3B" BorderBrush="#4410B981" BorderThickness="1" CornerRadius="6" Padding="8,4" Margin="0,0,8,0" VerticalAlignment="Center">
+                                <TextBlock Text="STDIO • 0 PORTS" FontFamily="Consolas" FontSize="10.5" FontWeight="Bold" Foreground="#34D399"/>
+                            </Border>
+                            <Button x:Name="BtnPin" Content="PIN: ON" Background="#331E3A8A" Foreground="#93C5FD" BorderBrush="#553B82F6" Margin="0,0,5,0"/>
+                            <Button x:Name="BtnOrbMode" Content="ORB" Background="#33312E81" Foreground="#C4B5FD" BorderBrush="#556E40C9" Margin="0,0,5,0"/>
+                            <Button x:Name="BtnTrayHide" Content="TRAY" Background="#33334155" Foreground="#E2E8F0" BorderBrush="#5564748B" Margin="0,0,5,0"/>
+                            <Button x:Name="BtnClose" Content="X" Background="#337F1D1D" Foreground="#FCA5A5" BorderBrush="#55EF4444" Padding="9,5"/>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <!-- Animated Core Reticle -->
+                            <Grid Width="34" Height="34" Margin="0,0,10,0">
+                                <Ellipse Width="32" Height="32" Stroke="#2200E5FF" StrokeThickness="1"/>
+                                <Ellipse Width="26" Height="26" Stroke="#BB00E5FF" StrokeThickness="1.8" StrokeDashArray="5 3" RenderTransformOrigin="0.5,0.5">
+                                    <Ellipse.RenderTransform><RotateTransform Angle="0"/></Ellipse.RenderTransform>
+                                    <Ellipse.Triggers>
+                                        <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                            <BeginStoryboard><Storyboard>
+                                                <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" From="0" To="360" Duration="0:0:7" RepeatBehavior="Forever"/>
+                                            </Storyboard></BeginStoryboard>
+                                        </EventTrigger>
+                                    </Ellipse.Triggers>
+                                </Ellipse>
+                                <Ellipse x:Name="DotCore" Width="10" Height="10" Fill="#00E5FF" RenderTransformOrigin="0.5,0.5">
+                                    <Ellipse.Effect><DropShadowEffect Color="#FF00E5FF" BlurRadius="10" ShadowDepth="0" Opacity="0.9"/></Ellipse.Effect>
+                                    <Ellipse.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Ellipse.RenderTransform>
+                                    <Ellipse.Triggers>
+                                        <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                            <BeginStoryboard><Storyboard>
+                                                <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" From="0.72" To="1.24" Duration="0:0:1.1" AutoReverse="True" RepeatBehavior="Forever"/>
+                                                <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" From="0.72" To="1.24" Duration="0:0:1.1" AutoReverse="True" RepeatBehavior="Forever"/>
+                                            </Storyboard></BeginStoryboard>
+                                        </EventTrigger>
+                                    </Ellipse.Triggers>
+                                </Ellipse>
+                            </Grid>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="J.A.R.V.I.S  //  CHIEF OF STAFF" FontFamily="Consolas" FontSize="15" FontWeight="Bold" Foreground="#00E5FF">
+                                    <TextBlock.Effect><DropShadowEffect Color="#FF00E5FF" BlurRadius="12" ShadowDepth="0" Opacity="0.5"/></TextBlock.Effect>
+                                </TextBlock>
+                                <TextBlock x:Name="TxtSubtitle" Text="FULL-DEVICE ORCHESTRATOR  •  ANDROID STUDIO OPENCODE ACP" FontFamily="Consolas" FontSize="9" FontWeight="Bold" Foreground="#64748B" Margin="0,1,0,0"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- ROW 1: LIVE HEARTBEAT STRIP -->
+                <Border Grid.Row="1" Background="#CC071120" BorderBrush="#3348617A" BorderThickness="1" CornerRadius="8" Margin="0,0,0,10" ClipToBounds="True">
+                    <Grid>
+                        <Rectangle HorizontalAlignment="Left" Width="150" Opacity="0.45">
+                            <Rectangle.Fill>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="#0000E5FF" Offset="0"/>
+                                    <GradientStop Color="#3800E5FF" Offset="0.5"/>
+                                    <GradientStop Color="#0000E5FF" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Rectangle.Fill>
+                            <Rectangle.RenderTransform><TranslateTransform X="-150"/></Rectangle.RenderTransform>
+                            <Rectangle.Triggers>
+                                <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                    <BeginStoryboard><Storyboard>
+                                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" From="-150" To="980" Duration="0:0:3.8" RepeatBehavior="Forever"/>
+                                    </Storyboard></BeginStoryboard>
+                                </EventTrigger>
+                            </Rectangle.Triggers>
+                        </Rectangle>
+                        <DockPanel Margin="12,6">
+                            <TextBlock x:Name="TxtHeartClock" DockPanel.Dock="Right" Text="--:--:--" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="TxtHeartPulse" DockPanel.Dock="Left" Text="HEARTBEAT [ LIVE ]  LIVE" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#34D399" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="TxtHeartIo" Text="W:0 | 0.00/0.00 MB/s | POWER: --" FontFamily="Consolas" FontSize="11" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </Grid>
+                </Border>
+
+                <!-- ROW 2: TWO-COLUMN WORKSPACE (LEFT TELEMETRY RAIL + RIGHT CHAT STAGE) -->
+                <Grid Grid.Row="2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="305"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- LEFT RAIL: TELEMETRY + FLEET + QUICK OPS -->
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <!-- 2x2 Arc Gauges Card -->
+                            <Border Background="{StaticResource CardGlass}" BorderBrush="#2648617A" BorderThickness="1" CornerRadius="10" Padding="10,10" Margin="0,0,0,10">
+                                <UniformGrid Columns="2" Rows="2">
+                                    <StackPanel HorizontalAlignment="Center" Margin="0,2,0,8">
+                                        <Grid Width="78" Height="78">
+                                            <Ellipse Width="70" Height="70" Stroke="#14233B" StrokeThickness="7"/>
+                                            <Path x:Name="ArcCpu" Stroke="{StaticResource ArcCyan}" StrokeThickness="6.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock x:Name="TxtCpu" Text="0%" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="13.5" FontWeight="Bold" Foreground="#F8FAFC"/>
+                                                <TextBlock x:Name="TxtCpuGhz" Text="0.0G" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="8.5" Foreground="#64748B"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <TextBlock Text="RYZEN CPU" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="9.5" FontWeight="Bold" Foreground="#94A3B8" Margin="0,2,0,0"/>
+                                    </StackPanel>
+
+                                    <StackPanel HorizontalAlignment="Center" Margin="0,2,0,8">
+                                        <Grid Width="78" Height="78">
+                                            <Ellipse Width="70" Height="70" Stroke="#14233B" StrokeThickness="7"/>
+                                            <Path x:Name="ArcRam" Stroke="#3B82F6" StrokeThickness="6.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock x:Name="TxtRam" Text="0%" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="13.5" FontWeight="Bold" Foreground="#F8FAFC"/>
+                                                <TextBlock x:Name="TxtRamGb" Text="0/0G" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="8.5" Foreground="#64748B"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <TextBlock Text="UNIFIED RAM" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="9.5" FontWeight="Bold" Foreground="#94A3B8" Margin="0,2,0,0"/>
+                                    </StackPanel>
+
+                                    <StackPanel HorizontalAlignment="Center" Margin="0,2,0,2">
+                                        <Grid Width="78" Height="78">
+                                            <Ellipse Width="70" Height="70" Stroke="#14233B" StrokeThickness="7"/>
+                                            <Path x:Name="ArcDisk" Stroke="#A855F7" StrokeThickness="6.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock x:Name="TxtDisk" Text="0%" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="13.5" FontWeight="Bold" Foreground="#F8FAFC"/>
+                                                <TextBlock x:Name="TxtCFree" Text="C:--G" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="8.5" Foreground="#64748B"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <TextBlock Text="C: STORAGE" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="9.5" FontWeight="Bold" Foreground="#94A3B8" Margin="0,2,0,0"/>
+                                    </StackPanel>
+
+                                    <StackPanel HorizontalAlignment="Center" Margin="0,2,0,2">
+                                        <Grid Width="78" Height="78">
+                                            <Ellipse Width="70" Height="70" Stroke="#14233B" StrokeThickness="7"/>
+                                            <Path x:Name="ArcHealth" Stroke="#10B981" StrokeThickness="6.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                            <TextBlock x:Name="TxtHealth" Text="100" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Foreground="#34D399"/>
+                                        </Grid>
+                                        <TextBlock x:Name="TxtHealthLabel" Text="NOMINAL" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="9.5" FontWeight="Bold" Foreground="#34D399" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </UniformGrid>
+                            </Border>
+
+                            <!-- Device, Drives & Fleet Status Card -->
+                            <Border Background="{StaticResource CardGlass}" BorderBrush="#2648617A" BorderThickness="1" CornerRadius="10" Padding="11,9" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="DEVICE &amp; FLEET TELEMETRY" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="#64748B" Margin="0,0,0,6"/>
+                                    <TextBlock x:Name="TxtDrives" Text="C: --G | D: --G | E: --G FREE" FontFamily="Consolas" FontSize="11" Foreground="#E2E8F0" Margin="0,0,0,4"/>
+                                    <TextBlock x:Name="TxtNetPower" Text="NET: -- | PWR: --" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,6"/>
+
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                            <Ellipse x:Name="DotA56" Width="8" Height="8" Fill="#64748B" Margin="0,0,6,0"/>
+                                            <TextBlock x:Name="TxtA56" Text="A56: --" FontFamily="Consolas" FontSize="11" Foreground="#CBD5E1"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Ellipse x:Name="DotS22" Width="8" Height="8" Fill="#64748B" Margin="0,0,6,0"/>
+                                            <TextBlock x:Name="TxtS22" Text="S22U: --" FontFamily="Consolas" FontSize="11" Foreground="#CBD5E1"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock x:Name="TxtGitState" Text="GIT: ShamimStack(--) | ReMoni(--)" FontFamily="Consolas" FontSize="10.5" Foreground="#7DD3FC" TextTrimming="CharacterEllipsis" Margin="0,0,0,4"/>
+                                    <TextBlock x:Name="TxtTopProcs" Text="TOP RAM: probing..." FontFamily="Consolas" FontSize="10" Foreground="#94A3B8" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Chief of Staff Quick Operations Dock -->
+                            <Border Background="{StaticResource CardGlass}" BorderBrush="#2648617A" BorderThickness="1" CornerRadius="10" Padding="11,9">
+                                <StackPanel>
+                                    <TextBlock Text="CHIEF OF STAFF COMMANDS" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="#64748B" Margin="0,0,0,7"/>
+                                    <Button x:Name="BtnOpBriefing" Style="{StaticResource OpsBtn}" Content="[1]  EXECUTIVE DEVICE BRIEFING" Background="#2A0F3B5C" Foreground="#BAE6FD" BorderBrush="#4438BDF8"/>
+                                    <Button x:Name="BtnOpSyncWires" Style="{StaticResource OpsBtn}" Content="[2]  SYNC WIRES + ADB FLEET" Background="#2A0F514C" Foreground="#99F6E4" BorderBrush="#4414B8A6"/>
+                                    <Button x:Name="BtnOpSendDigest" Style="{StaticResource OpsBtn}" Content="[3]  SEND REMONI EMAIL DIGEST" Background="#2A3B1E6B" Foreground="#DDD6FE" BorderBrush="#44A855F7"/>
+                                    <Button x:Name="BtnOpBackup" Style="{StaticResource OpsBtn}" Content="[4]  RUN RCLONE CLOUD BACKUP" Background="#2A064E3B" Foreground="#A7F3D0" BorderBrush="#4410B981"/>
+                                    <Button x:Name="BtnOpReloadAcp" Style="{StaticResource OpsBtn}" Content="[5]  RELOAD STUDIO ACP CONFIG" Background="#2A1E293B" Foreground="#CBD5E1" BorderBrush="#4464748B" Margin="0"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- RIGHT STAGE: CHIEF OF STAFF CONVERSATION CONSOLE -->
+                    <Grid Grid.Column="2">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- ACP Connection Bar -->
+                        <Border Grid.Row="0" Background="{StaticResource CardGlass}" BorderBrush="#2648617A" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,0,0,10">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button x:Name="BtnNewSession" Content="NEW CHAT" Padding="8,4" FontSize="10.5" Margin="0,0,6,0"/>
+                                    <Button x:Name="BtnCopyReply" Content="COPY LAST" Padding="8,4" FontSize="10.5"/>
+                                </StackPanel>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="TxtAcpHeader" Text="BRAIN: Loading Android Studio OpenCode ACP..." FontFamily="Consolas" FontSize="11.5" FontWeight="Bold" Foreground="#E2E8F0" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock x:Name="TxtAcpSub" Text="SOURCE: ~/.config/android/studio/agent/acp.json  •  LIVE DEVICE CONTEXT ACTIVE" FontFamily="Consolas" FontSize="9.5" Foreground="#64748B" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Main Conversation Transcript -->
+                        <Border Grid.Row="1" Background="#CC040914" BorderBrush="#2A48617A" BorderThickness="1" CornerRadius="10" Padding="2" Margin="0,0,0,10">
+                            <TextBox x:Name="TxtTranscript" IsReadOnly="True" TextWrapping="Wrap"
+                                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                     Background="Transparent" BorderThickness="0" Foreground="#DCEBFF"
+                                     Padding="12,10" FontFamily="Consolas" FontSize="12"/>
+                        </Border>
+
+                        <!-- Tier-2 Human-in-the-Loop Approval Banner -->
+                        <Border x:Name="PanelApproval" Grid.Row="2" Visibility="Collapsed"
+                                Background="#422006" BorderBrush="#F59E0B" BorderThickness="1.2"
+                                CornerRadius="9" Padding="11,9" Margin="0,0,0,10">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                    <Button x:Name="BtnApproveCmd" Content="APPROVE &amp; RUN" Background="#059669" Foreground="White" BorderBrush="#34D399" Margin="0,0,6,0"/>
+                                    <Button x:Name="BtnDismissCmd" Content="DISMISS" Background="#475569" Foreground="White" BorderBrush="#94A3B8"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="TIER-2 APPROVAL REQUIRED (DEVICE ACTION)" FontFamily="Consolas" FontSize="10.5" FontWeight="Bold" Foreground="#FCD34D"/>
+                                    <TextBlock x:Name="TxtApprovalCmd" Text="" FontFamily="Consolas" FontSize="11" Foreground="#FEF3C7" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Quick Prompt Chips -->
+                        <WrapPanel Grid.Row="3" Margin="0,0,0,8">
+                            <Button x:Name="ChipRam" Style="{StaticResource ChipBtn}" Content="What is eating RAM?"/>
+                            <Button x:Name="ChipGit" Style="{StaticResource ChipBtn}" Content="Audit ShamimStack + ReMoni Git"/>
+                            <Button x:Name="ChipFleet" Style="{StaticResource ChipBtn}" Content="Check A56 &amp; S22U Fleet"/>
+                            <Button x:Name="ChipNext" Style="{StaticResource ChipBtn}" Content="Chief of Staff: Next Priority"/>
+                        </WrapPanel>
+
+                        <!-- Multi-line Smart Composer -->
+                        <Grid Grid.Row="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="TxtPrompt" Grid.Column="0" Background="#CC081326" BorderBrush="#4448617A"
+                                     Padding="11,9" FontFamily="Consolas" FontSize="12"
+                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="46" MaxHeight="110"
+                                     VerticalScrollBarVisibility="Auto"
+                                     Text="Ask Chief of Staff anything about this PC, fleet, repos, or type a command..."/>
+                            <Button x:Name="BtnAsk" Grid.Column="1" Content="SEND" Background="#0284C7" Foreground="White"
+                                    BorderBrush="#5538BDF8" Padding="18,10" Margin="8,0,0,0" VerticalAlignment="Stretch" MinWidth="82"/>
+                        </Grid>
+                    </Grid>
+                </Grid>
+
+                <!-- ROW 3: FOOTER AUDIT BAR -->
+                <DockPanel Grid.Row="3" Margin="0,8,0,0">
+                    <TextBlock x:Name="TxtDiag" DockPanel.Dock="Right" Text="ALL SYSTEMS NOMINAL" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="#34D399"/>
+                    <TextBlock x:Name="TxtAudit" Text="Audit: Ready  •  Enter to send, Shift+Enter for newline" FontFamily="Consolas" FontSize="10" Foreground="#64748B" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+            </Grid>
+        </Border>
+
+        <!-- ===================== FLOATING ARC-REACTOR ORB ===================== -->
+        <Grid x:Name="PanelOrb" Visibility="Collapsed" Width="108" Height="108" Cursor="Hand">
+            <Ellipse Width="104" Height="104" Fill="#F0050B16"/>
+            <Ellipse x:Name="OrbOuter" Width="100" Height="100" Stroke="#00E5FF" StrokeThickness="2.4">
+                <Ellipse.Effect><DropShadowEffect Color="#FF00E5FF" BlurRadius="18" ShadowDepth="0" Opacity="0.7"/></Ellipse.Effect>
+            </Ellipse>
+            <Ellipse Width="88" Height="88" Stroke="#6600E5FF" StrokeThickness="2" StrokeDashArray="2 6" RenderTransformOrigin="0.5,0.5">
+                <Ellipse.RenderTransform><RotateTransform Angle="0"/></Ellipse.RenderTransform>
+                <Ellipse.Triggers>
+                    <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                        <BeginStoryboard><Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" From="0" To="360" Duration="0:0:12" RepeatBehavior="Forever"/>
+                        </Storyboard></BeginStoryboard>
+                    </EventTrigger>
+                </Ellipse.Triggers>
+            </Ellipse>
+            <Ellipse Width="68" Height="68" Stroke="#55A855F7" StrokeThickness="1.6" StrokeDashArray="8 5" RenderTransformOrigin="0.5,0.5">
+                <Ellipse.RenderTransform><RotateTransform Angle="0"/></Ellipse.RenderTransform>
+                <Ellipse.Triggers>
+                    <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                        <BeginStoryboard><Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" From="360" To="0" Duration="0:0:9" RepeatBehavior="Forever"/>
+                        </Storyboard></BeginStoryboard>
+                    </EventTrigger>
+                </Ellipse.Triggers>
+            </Ellipse>
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <TextBlock Text="JARVIS" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#00E5FF"/>
+                <TextBlock x:Name="TxtOrbStat" Text="COS" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="12.5" FontWeight="Bold" Foreground="#34D399"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

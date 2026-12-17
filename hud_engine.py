@@ -1216,7 +1216,7 @@ from pathlib import Path as _ss_Path
 _SS_ALLOWED_EMAIL = "Shamimnyc786@gmail.com"
 _SS_REMONI_WATCHDOG = _ss_Path(r"E:\Workspaces\ReMoni\tools\Invoke-RemoteMonitorDigestWatchdog.ps1")
 _SS_SMTP_CRED = _ss_Path(r"E:\Workspaces\ReMoni\tools\.smtp_cred.xml")
-_SS_RCLONE_BACKUP = _ss_Path(_ss_os.path.expandvars(r"%USERPROFILE%\Tools\Invoke-Rclone20MinBackup.ps1"))
+_SS_RCLONE_BACKUP = _ss_Path(_ss_os.path.expandvars(r"E:\Tools\Invoke-Rclone20MinBackup.ps1"))
 
 
 def _ss_find_pwsh() -> str:
@@ -1414,5 +1414,6 @@ if __name__ == "__main__":
                      args=(engine, load_adb_fleet, find_adb, tcp_open, FREE_HOST,
                            DIAGNOSTICS.error, engine._log_heal)).start()
     HUD_SERVER.serve_forever()
+
 
 
