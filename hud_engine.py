@@ -58,6 +58,37 @@ def _legacy_ports() -> set[int]:
 MANIFEST_PATH = HOME / ".shamimstack" / "infrastructure_manifest.json"
 
 
+# ---- OpenCode ACP brain (same binary/agent Android Studio uses) ------------------
+_ACP_CLIENT = None
+_ACP_LOCK = threading.Lock()
+_ACP_IMPORT_ERROR = ""
+
+
+def _get_acp_client():
+    """Lazily build the shared OpenCode ACP client. Reused across asks so the opencode
+    process and its session persist. Never spawned at import so the engine always starts."""
+    global _ACP_CLIENT, _ACP_IMPORT_ERROR
+    if _ACP_CLIENT is not None:
+        return _ACP_CLIENT
+    with _ACP_LOCK:
+        if _ACP_CLIENT is None:
+            from jarvis_v2.jarvis_core.acp_client import OpenCodeACPClient
+            _ACP_CLIENT = OpenCodeACPClient(cwd=ROOT)
+    return _ACP_CLIENT
+
+
+def acp_status() -> dict:
+    """Status/catalog for the /acp/status endpoint; safe before the client is built."""
+    try:
+        client = _get_acp_client()
+    except Exception as exc:
+        return {"ok": False, "built": False, "error": f"{type(exc).__name__}: {str(exc)[:200]}"}
+    try:
+        return {"ok": True, "built": True, **client.status()}
+    except Exception as exc:
+        return {"ok": False, "built": True, "error": f"{type(exc).__name__}: {str(exc)[:200]}"}
+
+
 def infrastructure_state() -> dict:
     try:
         manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
@@ -489,11 +520,56 @@ class TelemetryEngine:
             return "ollama.exe not found."
         return "Unknown action."
 
-    def ask_ai(self, prompt: str) -> str:
+    def _acp_command(self, prompt: str) -> str | None:
+        """Runtime brain control from the ask box. Returns a reply string if the prompt is an
+        ACP model/mode command, else None so normal routing continues.
+
+          models | agents        -> list the models and modes (agents / reasoning presets) OpenCode offers
+          use model <provider/name>   -> switch the OpenCode model
+          use mode <name> | use agent <name> -> switch the OpenCode mode (agent / reasoning preset)
+        """
+        norm = " ".join(prompt.lower().split()).strip(" .!?")
+        want_list = norm in ("models", "agents", "list models", "list agents", "brain", "which model", "what model")
+        m = re.match(r"use\s+(model|mode|agent)\s+(.+)", prompt.strip(), re.I)
+        if not want_list and not m:
+            return None
+        try:
+            client = _get_acp_client()
+        except Exception as exc:
+            return f"[JARVIS] OpenCode brain unavailable: {type(exc).__name__}: {str(exc)[:160]}"
+        try:
+            if m:
+                kind = m.group(1).lower()
+                value = m.group(2).strip().strip("'\"")
+                if kind == "model":
+                    out = client.select(model=value)
+                    return f"[JARVIS] Model is now {out.get('current_model') or value}."
+                out = client.select(mode=value)
+                return f"[JARVIS] Mode (agent/reasoning) is now {out.get('current_mode') or value}."
+            cat = client.select()  # starts session if needed and returns the catalog
+            models = cat.get("available_models") or []
+            modes = cat.get("available_modes") or []
+            lines = ["[JARVIS] OpenCode brain (same agent as Android Studio):"]
+            lines.append("Models: " + (", ".join(models) if models else "(ask OpenCode; none advertised)"))
+            lines.append("Modes/agents: " + (", ".join(modes) if modes else "(ask OpenCode; none advertised)"))
+            if cat.get("current_model"):
+                lines.append(f"Current model: {cat['current_model']}")
+            if cat.get("current_mode"):
+                lines.append(f"Current mode: {cat['current_mode']}")
+            lines.append("Switch with: use model <provider/name>  |  use mode <name>")
+            return "\n".join(lines)
+        except Exception as exc:
+            return f"[JARVIS] OpenCode command failed: {type(exc).__name__}: {str(exc)[:160]}"
+
+    def ask_ai(self, prompt: str, model: str | None = None, mode: str | None = None) -> str:
         prompt = prompt.strip()
         if not prompt:
             return ""
         append_jsonl(CHAT_LOG, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "USER", "text": prompt})
+        acp_cmd = self._acp_command(prompt)
+        if acp_cmd is not None:
+            append_jsonl(CHAT_LOG, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "JARVIS", "text": acp_cmd})
+            return acp_cmd
         if "zero-wsl" in prompt.lower() and ("three-drive" in prompt.lower() or "3-drive" in prompt.lower()):
             infra = infrastructure_state()
             reply = ("Zero WSL: C: OS (%.1f GB free), D: user data, AI models and Dev.vhdx (%.1f GB free), "
@@ -524,6 +600,27 @@ class TelemetryEngine:
             append_jsonl(CHAT_LOG, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "JARVIS", "text": reply})
             return reply
         s = self.snapshot
+        # Primary brain: the same OpenCode agent Android Studio runs, over ACP (stdio),
+        # with runtime model + mode (agent / reasoning) selection. Falls back to
+        # FreeLLMAPI below if OpenCode is unavailable, so Jarvis never goes silent.
+        brain_mode = os.environ.get("JARVIS_BRAIN", "opencode_acp").strip().lower()
+        if brain_mode != "freellmapi":
+            try:
+                client = _get_acp_client()
+                brief = {
+                    "cpu_pct": s.get("cpu"), "ram_pct": s.get("ram"),
+                    "ml_status": s.get("ml_status"), "ml_health": s.get("ml_health"),
+                }
+                res = client.prompt(prompt, telemetry_snapshot=brief, model=model, mode=mode)
+                acp_reply = sanitize_windows_grounding_reply((res.get("reply") or "").strip())
+                if res.get("ok") and acp_reply and not acp_reply.startswith("(OpenCode ACP finished turn with empty"):
+                    append_jsonl(CHAT_LOG, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                            "role": "JARVIS", "text": acp_reply})
+                    return acp_reply
+                DIAGNOSTICS.error("acp_empty", detail=str(res.get("stop_reason"))[:120])
+            except Exception as exc:
+                DIAGNOSTICS.error("acp_failed", error=type(exc).__name__, detail=str(exc)[:200])
+            # fall through to FreeLLMAPI guard below
         sys_ctx = (
             f"You are Jarvis, Shamim's local workstation agent on ThinkPad P16s (Ryzen 7840U/780M).  EMAIL POLICY (STRICT): The ONLY authorized email recipient is Shamimnyc786@gmail.com. NEVER invent, draft, or reference any other email addresses (such as team@*, ops@*, devops@*). Do not claim emails were sent unless an actual SMTP tool ran."
             f"Live telemetry: CPU {s.get('cpu')}%, RAM {s.get('ram')}%, ML {s.get('ml_status')} ({s.get('ml_health')}), "
@@ -578,7 +675,7 @@ class Handler(ObservedHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if (self.path in ("/telemetry", "/history", "/metrics") or self.path.startswith("/ask-status/")):
+        if (self.path in ("/telemetry", "/history", "/metrics", "/acp/status") or self.path.startswith("/ask-status/")):
             if not self._trusted_local() and not authorized(self.headers):
                 return self._send(403, {"ok": False, "error": "authorization required"})
         if self.path == "/metrics":
@@ -607,6 +704,8 @@ class Handler(ObservedHandler):
             self._send(200, snapshot or {"ok": True})
         elif self.path == "/history":
             self._send(200, {"items": engine.get_history(30)})
+        elif self.path == "/acp/status":
+            self._send(200, acp_status())
         elif self.path.startswith("/ask-status/"):
             job_id = self.path.rsplit("/", 1)[-1]
             if len(job_id) != 32 or any(ch not in "0123456789abcdef" for ch in job_id.lower()):
@@ -671,13 +770,15 @@ class Handler(ObservedHandler):
             prompt = prompt.strip()
             if len(prompt) > 24000:
                 return self._send(413, {"ok": False, "error": "prompt exceeds 24000 characters"})
+            ask_model = body.get("model") if isinstance(body.get("model"), str) else None
+            ask_mode = body.get("mode") if isinstance(body.get("mode"), str) else None
             _prune_ask_jobs()
             with _ASK_JOBS_LOCK:
                 pending = sum(not item["future"].done() for item in _ASK_JOBS.values())
                 if pending >= 2:
                     return self._send(429, {"ok": False, "error": "ask queue is full; retry shortly"})
                 job_id = uuid.uuid4().hex
-                future = _ASK_EXECUTOR.submit(engine.ask_ai, prompt)
+                future = _ASK_EXECUTOR.submit(engine.ask_ai, prompt, ask_model, ask_mode)
                 _ASK_JOBS[job_id] = {"future": future, "created": time.monotonic()}
             self._send(202, {"ok": True, "job_id": job_id, "status": "queued"})
         elif self.path == "/shutdown":
@@ -706,7 +807,9 @@ class Handler(ObservedHandler):
                 return self._send(400, {"ok": False})
             if len(prompt.strip()) > 24000:
                 return self._send(413, {"ok": False, "error": "prompt exceeds 24000 characters"})
-            self._send(200, {"ok": True, "reply": engine.ask_ai(prompt)})
+            sync_model = body.get("model") if isinstance(body.get("model"), str) else None
+            sync_mode = body.get("mode") if isinstance(body.get("mode"), str) else None
+            self._send(200, {"ok": True, "reply": engine.ask_ai(prompt.strip(), sync_model, sync_mode)})
         elif self.path in ("/approve", "/dismiss"):
             with engine.lock:
                 action = engine.pending_approval

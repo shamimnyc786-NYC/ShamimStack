@@ -155,6 +155,12 @@ class OpenCodeACPClient:
         self._last_error: str = ""
         self._session_primed = False
 
+        # Model / mode catalog advertised by OpenCode for the live session.
+        self._available_models: list[str] = []
+        self._available_modes: list[str] = []
+        self._current_model: str | None = None
+        self._current_mode: str | None = None
+
         self._perm_lock = threading.Lock()
         self._perm_events: dict[str, threading.Event] = {}
         self._perm_decisions: dict[str, str] = {}
@@ -174,6 +180,16 @@ class OpenCodeACPClient:
             "permission_mode": config.ACP_PERMISSION_MODE,
             "pending_approvals": len([t for t in self._perm_tickets.values() if t.get("status") == "pending"]),
             "last_error": self._last_error,
+            **self.catalog(),
+        }
+
+    def catalog(self) -> dict[str, Any]:
+        """Models and modes (agents / reasoning presets) OpenCode offers, for runtime selection."""
+        return {
+            "available_models": list(self._available_models),
+            "available_modes": list(self._available_modes),
+            "current_model": self._current_model,
+            "current_mode": self._current_mode,
         }
 
     def list_approvals(self) -> dict[str, Any]:
@@ -359,6 +375,7 @@ class OpenCodeACPClient:
             if reset_session or not self._session_id:
                 res = self._call("session/new", {"cwd": str(self.cwd), "mcpServers": []}, timeout=30)
                 self._session_id = res.get("sessionId")
+                self._capture_session_catalog(res)
                 self._session_primed = False
             return
 
@@ -404,6 +421,7 @@ class OpenCodeACPClient:
         self._session_id = sess_res.get("sessionId")
         if not self._session_id:
             raise RuntimeError(f"session/new did not return sessionId: {sess_res}")
+        self._capture_session_catalog(sess_res)
         self._session_primed = False
         self._last_error = ""
 
@@ -424,10 +442,105 @@ class OpenCodeACPClient:
                 except Exception:
                     pass
 
-    def prompt(self, text: str, telemetry_snapshot: dict[str, Any] | None = None, reset_session: bool = False) -> dict[str, Any]:
+    def _capture_session_catalog(self, sess_res: dict[str, Any]) -> None:
+        """Record the models/modes OpenCode advertises for this session, however it names them.
+
+        OpenCode has shuffled these fields across versions, so scan the likely shapes
+        defensively; whatever is found is surfaced for runtime selection in the HUD.
+        """
+        def _names(val: Any) -> list[str]:
+            out: list[str] = []
+            if isinstance(val, dict):
+                val = val.get("available") or val.get("options") or val.get("items") or list(val.values())
+            if isinstance(val, list):
+                for item in val:
+                    if isinstance(item, str):
+                        out.append(item)
+                    elif isinstance(item, dict):
+                        name = (item.get("id") or item.get("modelId") or item.get("modeId")
+                                or item.get("name") or item.get("value"))
+                        if name:
+                            out.append(str(name))
+            return out
+
+        models: list[str] = []
+        modes: list[str] = []
+        for key in ("models", "availableModels", "modelOptions"):
+            models = models or _names(sess_res.get(key))
+        for key in ("modes", "availableModes", "modeOptions", "agents"):
+            modes = modes or _names(sess_res.get(key))
+        for container in (sess_res.get("configOptions"), sess_res.get("config"), sess_res.get("session")):
+            if isinstance(container, dict):
+                models = models or _names(container.get("model"))
+                modes = modes or _names(container.get("mode")) or _names(container.get("agent"))
+        if models:
+            self._available_models = models
+        if modes:
+            self._available_modes = modes
+        cur = sess_res.get("currentModel") or sess_res.get("model")
+        if isinstance(cur, str):
+            self._current_model = cur
+        cur_mode = sess_res.get("currentMode") or sess_res.get("mode")
+        if isinstance(cur_mode, str):
+            self._current_mode = cur_mode
+
+    def _set_config_option(self, config_id: str, value: str) -> bool:
+        """Best-effort session/set_config_option. OpenCode exposes model & mode this way;
+        an unsupported option raises JSON-RPC -32601, which we swallow so a turn never breaks."""
+        try:
+            self._call("session/set_config_option",
+                       {"sessionId": self._session_id, "configId": config_id, "value": value},
+                       timeout=15)
+            return True
+        except Exception as exc:
+            self._last_error = f"set_config_option({config_id}={value}) not applied: {str(exc)[:200]}"
+            return False
+
+    def _set_mode(self, mode: str) -> bool:
+        """Switch agent / mode (OpenCode modes carry their own model + reasoning preset).
+        Prefer session/set_mode; fall back to the config-option path on older agents."""
+        try:
+            self._call("session/set_mode",
+                       {"sessionId": self._session_id, "modeId": mode}, timeout=15)
+            self._current_mode = mode
+            return True
+        except Exception:
+            if self._set_config_option("mode", mode):
+                self._current_mode = mode
+                return True
+            return False
+
+    def _apply_selection(self, model: str | None, mode: str | None,
+                         config_options: dict[str, Any] | None) -> dict[str, Any]:
+        applied: dict[str, Any] = {}
+        if config_options:
+            for cid, val in config_options.items():
+                applied[str(cid)] = self._set_config_option(str(cid), str(val))
+        if model:
+            ok = self._set_config_option("model", model)
+            if ok:
+                self._current_model = model
+            applied["model"] = ok
+        if mode:
+            applied["mode"] = self._set_mode(mode)
+        return applied
+
+    def select(self, model: str | None = None, mode: str | None = None,
+               config_options: dict[str, Any] | None = None, reset_session: bool = False) -> dict[str, Any]:
+        """Set the default model/mode for subsequent turns without sending a prompt."""
+        with self._turn_lock:
+            self.ensure_started(reset_session=reset_session)
+            applied = self._apply_selection(model, mode, config_options)
+        return {"ok": True, "applied": applied, **self.catalog()}
+
+    def prompt(self, text: str, telemetry_snapshot: dict[str, Any] | None = None, reset_session: bool = False,
+               model: str | None = None, mode: str | None = None,
+               config_options: dict[str, Any] | None = None) -> dict[str, Any]:
         with self._turn_lock:
             self.ensure_started(reset_session=reset_session)
             assert self._session_id is not None
+
+            selection = self._apply_selection(model, mode, config_options)
 
             self._active_turn_chunks = []
             self._active_turn_tools = []
@@ -461,5 +574,8 @@ class OpenCodeACPClient:
                 "session_id": self._session_id,
                 "stop_reason": res.get("stopReason"),
                 "tools_used": list(self._active_turn_tools),
+                "model": self._current_model,
+                "mode": self._current_mode,
+                "selection_applied": selection,
                 "reply": reply or "(OpenCode ACP finished turn with empty output.)",
             }

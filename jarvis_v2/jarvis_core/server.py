@@ -22,6 +22,8 @@ class AskRequest(BaseModel):
     message: str = ""
     query: str = ""
     reset_session: bool = False
+    model: str | None = None
+    mode: str | None = None
 
 def _append_history(role: str, text: str, meta: dict | None = None) -> None:
     entry = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "role": role, "text": text}
@@ -61,7 +63,31 @@ def acp_status():
 
 @app.post("/acp/reconnect")
 def acp_reconnect():
-    return {"ok": False, "error": "OpenCode is disabled for Jarvis"}
+    try:
+        brain.acp.ensure_started(reset_session=True)
+        return {"ok": True, **brain.acp.status()}
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {str(exc)[:200]}"}
+
+@app.get("/acp/models")
+def acp_models():
+    """Models and modes (agents / reasoning presets) OpenCode offers for runtime selection."""
+    try:
+        brain.acp.ensure_started()
+        return {"ok": True, **brain.acp.catalog()}
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {str(exc)[:200]}", **brain.acp.catalog()}
+
+class SelectRequest(BaseModel):
+    model: str | None = None
+    mode: str | None = None
+
+@app.post("/acp/select")
+def acp_select(req: SelectRequest):
+    try:
+        return brain.acp.select(model=req.model, mode=req.mode)
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {str(exc)[:200]}"}
 
 @app.get("/state")
 @app.get("/telemetry")
@@ -104,7 +130,7 @@ def ask(req: AskRequest):
     q = (req.prompt or req.message or req.query or "").strip()
     if q:
         _append_history("YOU", q)
-    res = brain.ask(q, reset_session=req.reset_session)
+    res = brain.ask(q, reset_session=req.reset_session, model=req.model, mode=req.mode)
     _append_history(
         "JARVIS",
         res.get("reply", ""),

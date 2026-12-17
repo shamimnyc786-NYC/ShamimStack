@@ -51,10 +51,30 @@ class JarvisBrain:
             }
         return {"ok": False, "backend": "offline_guard", "reply": "No backend returned content.", "tools_used": []}
 
-    def ask(self, prompt: str, reset_session: bool = False) -> dict[str, Any]:
+    def ask(self, prompt: str, reset_session: bool = False,
+            model: str | None = None, mode: str | None = None,
+            config_options: dict[str, Any] | None = None) -> dict[str, Any]:
         q = (prompt or "").strip()
         if not q:
             return {"ok": False, "backend": "input_guard", "reply": "Empty prompt received.", "tools_used": []}
 
         brief = telemetry.get_system_briefing()
-        return self._ask_freellmapi(q, brief)
+
+        # Primary brain: the exact OpenCode agent Android Studio uses (ACP over stdio),
+        # giving runtime model + mode (agent / reasoning) selection. FreeLLMAPI is the
+        # fallback so Jarvis still answers if OpenCode is unavailable.
+        try:
+            res = self.acp.prompt(q, telemetry_snapshot=brief, reset_session=reset_session,
+                                  model=model, mode=mode, config_options=config_options)
+            reply = (res.get("reply") or "").strip()
+            if res.get("ok") and reply and not reply.startswith("(OpenCode ACP finished turn with empty"):
+                return res
+            fb = self._ask_freellmapi(q, brief)
+            fb["acp_error"] = res.get("stop_reason") or self.acp.status().get("last_error")
+            fb["backend"] = fb.get("backend", "offline_guard") + "+acp_fallback"
+            return fb
+        except Exception as exc:
+            fb = self._ask_freellmapi(q, brief)
+            fb["acp_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+            fb["backend"] = fb.get("backend", "offline_guard") + "+acp_fallback"
+            return fb
