@@ -1,8 +1,8 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$pwshBin = if (Test-Path -LiteralPath 'C:\Program Files\PowerShell\7\pwsh.exe') {
-    'C:\Program Files\PowerShell\7\pwsh.exe'
+$pwshBin = if (Test-Path -LiteralPath "$env:ProgramFiles\PowerShell\7\pwsh.exe") {
+    "$env:ProgramFiles\PowerShell\7\pwsh.exe"
 } elseif ($null -ne (Get-Command pwsh.exe -ErrorAction SilentlyContinue)) {
     (Get-Command pwsh.exe).Source
 } else {
@@ -1036,7 +1036,7 @@ function Start-Qwen4Uncensored1339 {
         [string]$Mode = "CpuOnly",
         [int]$ContextSize = 2048
     )
-    $scriptFile = "C:\Users\Shamim\ShamimStack\Start-Qwen4-1339.ps1"
+    $scriptFile = Join-Path $PSScriptRoot "Start-Qwen4-1339.ps1"
     if (-not (Test-Path -LiteralPath $scriptFile)) {
         throw "Launcher not found: $scriptFile"
     }

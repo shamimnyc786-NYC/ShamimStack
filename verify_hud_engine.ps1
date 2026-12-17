@@ -2,7 +2,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$enginePy = "C:\Users\Shamim\ShamimStack\hud_engine.py"
+$enginePy = Join-Path $PSScriptRoot "hud_engine.py"
 if (-not (Test-Path -LiteralPath $enginePy)) {
     throw "Missing $enginePy"
 }
@@ -22,7 +22,7 @@ Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
         Write-Host "[STOPPED] Old hud_engine.py PID $($_.ProcessId)" -ForegroundColor Yellow
     }
 
-$venvDir  = "C:\Users\Shamim\ShamimStack\.venv"
+$venvDir  = Join-Path $PSScriptRoot ".venv"
 $pywExe   = Join-Path $venvDir "Scripts\pythonw.exe"
 $pyExe    = Join-Path $venvDir "Scripts\python.exe"
 $runner   = if (Test-Path -LiteralPath $pywExe) { $pywExe } elseif (Test-Path -LiteralPath $pyExe) { $pyExe } else { "python" }

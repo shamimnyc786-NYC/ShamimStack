@@ -1,7 +1,7 @@
 import py_compile
 from pathlib import Path
 
-target = Path(r"C:\Users\Shamim\ShamimStack\hud_engine.py")
+target = Path(__file__).resolve().parent / "hud_engine.py"
 src = target.read_text(encoding="utf-8")
 
 # A. Filter _is_llama_server_running specifically to port 1339 (ignore :1340 HereticLab)
@@ -100,4 +100,4 @@ if old_wifi_probe.strip() in src:
 compile(src, str(target), "exec")
 target.write_text(src, encoding="utf-8")
 py_compile.compile(str(target), doraise=True)
-print("[PASS] Bytecode-compiled C:\\Users\\Shamim\\ShamimStack\\hud_engine.py")
+print(f"[PASS] Bytecode-compiled {target}")

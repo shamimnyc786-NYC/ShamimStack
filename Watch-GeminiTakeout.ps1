@@ -14,7 +14,7 @@ function Find-And-ExtractTakeout {
     # A. Check for already-extracted Gemini MyActivity.json across fixed drives
     $drives = (Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Free -ne $null }).Root
     foreach ($root in $drives) {
-        $searchBases = if ($root -eq "C:\") {
+        $searchBases = if ($root -eq "C:\") {  # hygiene-ok: compares the enumerated drive root, not a fixed user path
             @($ExtractDir, "$HOME\Downloads", "$HOME\Documents", "$HOME\Desktop", "$HOME\ShamimStack")
         } else {
             @($root)

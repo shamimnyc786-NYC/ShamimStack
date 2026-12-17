@@ -1,15 +1,21 @@
 Option Explicit
-Dim shell, fso, logFile
+Dim shell, fso, scriptDir, logFile, pyw, engine, pwsh, hud
 Set shell = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
-logFile = "C:\Users\Shamim\ShamimStack\agent-launch.log"
+scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)
+logFile = fso.BuildPath(scriptDir, "agent-launch.log")
 On Error Resume Next
-If fso.FileExists("C:\Users\Shamim\ShamimStack\.venv\Scripts\pythonw.exe") And fso.FileExists("C:\Users\Shamim\ShamimStack\hud_engine.py") Then
-    shell.Run Chr(34) & "C:\Users\Shamim\ShamimStack\.venv\Scripts\pythonw.exe" & Chr(34) & " " & Chr(34) & "C:\Users\Shamim\ShamimStack\hud_engine.py" & Chr(34), 0, False
+pyw = fso.BuildPath(scriptDir, ".venv\Scripts\pythonw.exe")
+engine = fso.BuildPath(scriptDir, "hud_engine.py")
+If fso.FileExists(pyw) And fso.FileExists(engine) Then
+    shell.Run Chr(34) & pyw & Chr(34) & " " & Chr(34) & engine & Chr(34), 0, False
 End If
 WScript.Sleep 1500
-If fso.FileExists("C:\Users\Shamim\AppData\Local\Microsoft\WindowsApps\Microsoft.PowerShell_8wekyb3d8bbwe\pwsh.exe") And fso.FileExists("C:\Users\Shamim\ShamimStack\ShamimStack-HUD.ps1") Then
-    shell.Run Chr(34) & "C:\Users\Shamim\AppData\Local\Microsoft\WindowsApps\Microsoft.PowerShell_8wekyb3d8bbwe\pwsh.exe" & Chr(34) & " -STA -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File " & Chr(34) & "C:\Users\Shamim\ShamimStack\ShamimStack-HUD.ps1" & Chr(34), 0, False
+pwsh = shell.ExpandEnvironmentStrings("%LOCALAPPDATA%\Microsoft\WindowsApps\pwsh.exe")
+If Not fso.FileExists(pwsh) Then pwsh = "pwsh.exe"
+hud = fso.BuildPath(scriptDir, "ShamimStack-HUD.ps1")
+If fso.FileExists(hud) Then
+    shell.Run Chr(34) & pwsh & Chr(34) & " -STA -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File " & Chr(34) & hud & Chr(34), 0, False
 End If
 If Err.Number <> 0 Then
     Dim ts: Set ts = fso.OpenTextFile(logFile, 8, True)

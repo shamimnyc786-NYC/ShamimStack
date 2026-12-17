@@ -1,4 +1,5 @@
-$pyCode = Get-Content 'C:\Users\Shamim\ShamimStack\hud_engine.py' -Raw
+$enginePy = Join-Path $PSScriptRoot 'hud_engine.py'
+$pyCode = Get-Content $enginePy -Raw
 $pattern = '(?ms)^    def ask_jarvis\(self, prompt: str\) -> str:.*?(?=^    def |\nclass |\nif __name__)'
 $newAskMethod = @'
     def ask_jarvis(self, prompt: str) -> str:
@@ -47,4 +48,4 @@ $newAskMethod = @'
             return f'Jarvis query failed (Ollama): {e}'
 '@
 $updatedPy = [regex]::Replace($pyCode, $pattern, ($newAskMethod + "`r`n`r`n"))
-Set-Content -LiteralPath 'C:\Users\Shamim\ShamimStack\hud_engine.py' -Value $updatedPy -Encoding UTF8
+Set-Content -LiteralPath $enginePy -Value $updatedPy -Encoding UTF8
