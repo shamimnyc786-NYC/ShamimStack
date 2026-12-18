@@ -90,9 +90,7 @@ class HereticModel:
             "Please check the model architecture."
         )
 
-    def get_layer_modules(
-        self, layer_index: int
-    ) -> dict[str, list[Module | Linear]]:
+    def get_layer_modules(self, layer_index: int) -> dict[str, list[Module | Linear]]:
         """
         Return a mapping from component names to modules for a given layer.
 
@@ -467,7 +465,11 @@ class HereticModel:
                         weight = module.weight.data
                         # Abliterate: remove the component of the weight
                         # in the direction of the refusal vector.
-                        weight.sub_(strength * (weight @ combined_direction).unsqueeze(1) @ combined_direction.unsqueeze(0))
+                        weight.sub_(
+                            strength
+                            * (weight @ combined_direction).unsqueeze(1)
+                            @ combined_direction.unsqueeze(0)
+                        )
 
     def generate(
         self,
@@ -710,5 +712,6 @@ class HereticModel:
 
 
 # Import at the end to avoid circular imports
-from heretic.utils import batchify, empty_cache
 from torch import FloatTensor
+
+from heretic.utils import batchify, empty_cache

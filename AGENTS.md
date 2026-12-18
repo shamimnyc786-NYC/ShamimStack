@@ -87,6 +87,15 @@ owner-edited files (`config.py`, `main.py`, `model.py`, `utils.py`). Wire it as
 a pre-commit hook (`scripts/check_hygiene.py --install-hook`) so a commit that
 breaks these rules is blocked, not merely discouraged.
 
+The check also flags home-relative folder assumptions (`Path.home() / "X"`,
+`$HOME\X`), private project names, secret formats, and tracked files that
+belong in `.gitignore` (backups, IDE state, logs, databases). Debt that already
+existed when these checks were added is recorded as opaque hashes in
+`scripts/hygiene_baseline.txt`: new violations fail, old ones are listed with
+`--show-baselined`. When you fix baselined debt, run `--update-baseline` to
+shrink the file. Never add a new violation to the baseline. Private terms you
+want checked locally go in `.hygiene-private-terms` (gitignored), one per line.
+
 If you discover a violation already in git history, do not only fix it forward.
 A non-sensitive bad path can be fixed in a normal commit, but a genuine
 disclosure in history (a secret, a personal email, or a real-user absolute path

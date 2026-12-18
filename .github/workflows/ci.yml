@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [main]
   pull_request:
-    branches: [master]
+    branches: [main]
 
 permissions:
   contents: read
@@ -33,12 +33,15 @@ jobs:
       - name: Lint code quality
         run: uvx ruff check --output-format=github .
 
-      - name: Run tests
+      - name: Repository hygiene
+        run: python3 scripts/check_hygiene.py
+
+      # Only the unit tests run here. tests/run_tests.py needs model
+      # downloads and a GPU, so it stays a manual, local check.
+      - name: Run unit tests
         env:
           PYTHONUNBUFFERED: "1"
-        run: |
-          uv run python -m unittest discover -s tests -p 'test_*.py'
-          uv run tests/run_tests.py 2>&1
+        run: uv run --no-dev python -m unittest discover -s tests -p 'test_*.py'
 
       - name: Build package
         run: uv build

@@ -15,7 +15,9 @@ from rich.table import Table
 console = Console()
 
 
-def pick_ollama_model(client: httpx.Client, ollama_url: str, requested: str | None) -> str | None:
+def pick_ollama_model(
+    client: httpx.Client, ollama_url: str, requested: str | None
+) -> str | None:
     if requested:
         return requested.strip()
     try:
@@ -49,7 +51,9 @@ def pick_freellmapi_model(
         if data:
             return str(data[0].get("id") or "").strip() or None
     except Exception as exc:
-        console.print(f"[yellow][WARN] Could not list FreeLLMAPI models: {exc}[/yellow]")
+        console.print(
+            f"[yellow][WARN] Could not list FreeLLMAPI models: {exc}[/yellow]"
+        )
     return "auto"
 
 
@@ -74,7 +78,11 @@ def bench_ollama(
             content = f"[thinking] {str(msg_obj.get('thinking')).strip()}"
         eval_count = int(body.get("eval_count") or 0)
         eval_ns = float(body.get("eval_duration") or 0.0)
-        tok_per_sec = round(eval_count / (eval_ns / 1e9), 2) if eval_count > 0 and eval_ns > 0 else None
+        tok_per_sec = (
+            round(eval_count / (eval_ns / 1e9), 2)
+            if eval_count > 0 and eval_ns > 0
+            else None
+        )
         return {
             "backend": "Ollama (:11434)",
             "model": model,
@@ -115,7 +123,9 @@ def bench_freellmapi(
         "max_tokens": max_tokens,
     }
     try:
-        resp = client.post(f"{base_url.rstrip('/')}/chat/completions", headers=headers, json=payload)
+        resp = client.post(
+            f"{base_url.rstrip('/')}/chat/completions", headers=headers, json=payload
+        )
         resp.raise_for_status()
         elapsed = time.perf_counter() - start
         body = resp.json()
@@ -127,7 +137,9 @@ def bench_freellmapi(
         usage = body.get("usage") or {}
         comp_tokens = int(usage.get("completion_tokens") or 0)
         est_tokens = comp_tokens if comp_tokens > 0 else len(content.split())
-        tok_per_sec = round(est_tokens / elapsed, 2) if elapsed > 0 and est_tokens > 0 else None
+        tok_per_sec = (
+            round(est_tokens / elapsed, 2) if elapsed > 0 and est_tokens > 0 else None
+        )
         served_model = str(body.get("model") or model)
         return {
             "backend": "FreeLLMAPI (:3001/v1)",
@@ -151,9 +163,16 @@ def bench_freellmapi(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Side-by-side benchmark for Ollama :11434 and FreeLLMAPI :3001/v1")
-    parser.add_argument("--ollama-url", default=os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434"))
-    parser.add_argument("--freellmapi-url", default=os.getenv("FREELLMAPI_BASE_URL", "http://127.0.0.1:3001/v1"))
+    parser = argparse.ArgumentParser(
+        description="Side-by-side benchmark for Ollama :11434 and FreeLLMAPI :3001/v1"
+    )
+    parser.add_argument(
+        "--ollama-url", default=os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
+    )
+    parser.add_argument(
+        "--freellmapi-url",
+        default=os.getenv("FREELLMAPI_BASE_URL", "http://127.0.0.1:3001/v1"),
+    )
     parser.add_argument("--ollama-model", default=None)
     parser.add_argument("--freellmapi-model", default=None)
     parser.add_argument("--max-tokens", type=int, default=512)
@@ -174,11 +193,17 @@ def main() -> int:
 
     with httpx.Client(timeout=args.timeout) as client:
         o_model = pick_ollama_model(client, args.ollama_url, args.ollama_model)
-        f_model = pick_freellmapi_model(client, args.freellmapi_url, auth_headers, args.freellmapi_model)
+        f_model = pick_freellmapi_model(
+            client, args.freellmapi_url, auth_headers, args.freellmapi_model
+        )
 
         results: list[dict[str, Any]] = []
         if o_model:
-            results.append(bench_ollama(client, args.ollama_url, o_model, args.prompt, args.max_tokens))
+            results.append(
+                bench_ollama(
+                    client, args.ollama_url, o_model, args.prompt, args.max_tokens
+                )
+            )
         else:
             results.append(
                 {
@@ -194,7 +219,14 @@ def main() -> int:
 
         if f_model:
             results.append(
-                bench_freellmapi(client, args.freellmapi_url, api_key, f_model, args.prompt, args.max_tokens)
+                bench_freellmapi(
+                    client,
+                    args.freellmapi_url,
+                    api_key,
+                    f_model,
+                    args.prompt,
+                    args.max_tokens,
+                )
             )
         else:
             results.append(
@@ -219,7 +251,11 @@ def main() -> int:
     table.add_column("Output Preview")
 
     for r in results:
-        status_color = "green" if r["status"] == "OK" else ("yellow" if r["status"] == "SKIP" else "red")
+        status_color = (
+            "green"
+            if r["status"] == "OK"
+            else ("yellow" if r["status"] == "SKIP" else "red")
+        )
         table.add_row(
             str(r["backend"]),
             str(r["model"]),
@@ -232,7 +268,9 @@ def main() -> int:
 
     console.print(table)
 
-    runs_dir = Path(os.getenv("HERETIC_LAB_DIR", str(Path.home() / "HereticLab"))) / "runs"
+    runs_dir = (
+        Path(os.getenv("HERETIC_LAB_DIR", str(Path.home() / "HereticLab"))) / "runs"
+    )
     runs_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     report_path = runs_dir / f"bench-{stamp}.json"
