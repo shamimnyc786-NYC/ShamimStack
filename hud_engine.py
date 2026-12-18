@@ -17,6 +17,7 @@ import psutil
 try:
     import numpy as np
     from sklearn.ensemble import IsolationForest
+
     HAS_SKLEARN = True
 except Exception:
     HAS_SKLEARN = False
@@ -91,7 +92,15 @@ def get_active_editor_context() -> dict:
         Path.home() / "ShamimStack",
         Path.home() / "Tools",
     ]
-    ignore_dirs = {".git", ".gradle", "build", ".venv", "__pycache__", "node_modules", "_retired_huds"}
+    ignore_dirs = {
+        ".git",
+        ".gradle",
+        "build",
+        ".venv",
+        "__pycache__",
+        "node_modules",
+        "_retired_huds",
+    }
     latest_file: Path | None = None
     latest_mtime = -1.0
 
@@ -124,18 +133,31 @@ def get_active_editor_context() -> dict:
 _USER_HOME = os.environ.get("USERPROFILE", os.path.expanduser("~"))
 _ALLOWED_TOOL_ROOTS = [
     os.path.normcase(os.path.abspath(str(Path(__file__).resolve().parent))),
-    os.path.normcase(os.path.abspath(os.path.join(_USER_HOME, "StudioProjects", "ReMoni"))),
+    os.path.normcase(
+        os.path.abspath(os.path.join(_USER_HOME, "StudioProjects", "ReMoni"))
+    ),
     os.path.normcase(os.path.abspath(os.path.join(_USER_HOME, "Tools"))),
-    os.path.normcase(os.path.abspath(os.path.join(_USER_HOME, "Documents", "PowerShell"))),
-    os.path.normcase(os.path.abspath(os.path.join(os.environ.get("LOCALAPPDATA", ""), "JARVIS", "logs"))),
+    os.path.normcase(
+        os.path.abspath(os.path.join(_USER_HOME, "Documents", "PowerShell"))
+    ),
+    os.path.normcase(
+        os.path.abspath(
+            os.path.join(os.environ.get("LOCALAPPDATA", ""), "JARVIS", "logs")
+        )
+    ),
 ]
+
 
 def _is_allowed_path(path_str: str) -> bool:
     try:
         target = os.path.normcase(os.path.abspath(path_str))
-        return any(target == root or target.startswith(root + os.sep) for root in _ALLOWED_TOOL_ROOTS)
+        return any(
+            target == root or target.startswith(root + os.sep)
+            for root in _ALLOWED_TOOL_ROOTS
+        )
     except Exception:
         return False
+
 
 def _jarvis_exec_tool(name: str, args: dict) -> str:
     try:
@@ -148,13 +170,18 @@ def _jarvis_exec_tool(name: str, args: dict) -> str:
             with open(p, "r", encoding="utf-8", errors="replace") as f:
                 lines = f.readlines()
             chunk = lines[start - 1 : start - 1 + max_lines]
-            return f"File: {p} (lines {start}-{start + len(chunk) - 1} of {len(lines)})\n" + "".join(chunk)
+            return (
+                f"File: {p} (lines {start}-{start + len(chunk) - 1} of {len(lines)})\n"
+                + "".join(chunk)
+            )
 
         if name == "tail_log":
             p = str(args.get("path", "")).strip()
             n = min(80, max(1, int(args.get("lines", 30))))
             if p and not os.path.isabs(p):
-                p = os.path.join(os.environ.get("LOCALAPPDATA", ""), "JARVIS", "logs", p)
+                p = os.path.join(
+                    os.environ.get("LOCALAPPDATA", ""), "JARVIS", "logs", p
+                )
             if not p or not _is_allowed_path(p) or not os.path.isfile(p):
                 return f"Error: log not found or outside allowed roots: {p}"
             with open(p, "r", encoding="utf-8", errors="replace") as f:
@@ -168,9 +195,33 @@ def _jarvis_exec_tool(name: str, args: dict) -> str:
                 if not os.path.isdir(root):
                     continue
                 for dirpath, dirnames, filenames in os.walk(root):
-                    dirnames[:] = [d for d in dirnames if d not in {".git", "build", ".gradle", "node_modules", "__pycache__", ".venv", "venv"}]
+                    dirnames[:] = [
+                        d
+                        for d in dirnames
+                        if d
+                        not in {
+                            ".git",
+                            "build",
+                            ".gradle",
+                            "node_modules",
+                            "__pycache__",
+                            ".venv",
+                            "venv",
+                        }
+                    ]
                     for fn in filenames:
-                        if fn.endswith((".kt", ".kts", ".py", ".ps1", ".psm1", ".json", ".log", ".md")):
+                        if fn.endswith(
+                            (
+                                ".kt",
+                                ".kts",
+                                ".py",
+                                ".ps1",
+                                ".psm1",
+                                ".json",
+                                ".log",
+                                ".md",
+                            )
+                        ):
                             full = os.path.join(dirpath, fn)
                             try:
                                 found.append((os.path.getmtime(full), full))
@@ -182,7 +233,12 @@ def _jarvis_exec_tool(name: str, args: dict) -> str:
         if name == "run_safe_diag":
             check = str(args.get("check", "ports")).strip().lower()
             if check == "adb_devices":
-                out = subprocess.check_output(["adb", "devices", "-l"], timeout=6, text=True, stderr=subprocess.STDOUT)
+                out = subprocess.check_output(
+                    ["adb", "devices", "-l"],
+                    timeout=6,
+                    text=True,
+                    stderr=subprocess.STDOUT,
+                )
                 return out.strip()
             if check == "ram_procs":
                 procs = []
@@ -194,15 +250,18 @@ def _jarvis_exec_tool(name: str, args: dict) -> str:
                         pass
                 procs.sort(reverse=True)
                 vm = psutil.virtual_memory()
-                top = "\n".join(f"{name} (PID {pid}): {mb} MB" for mb, pid, name in procs[:8])
+                top = "\n".join(
+                    f"{name} (PID {pid}): {mb} MB" for mb, pid, name in procs[:8]
+                )
                 return f"RAM Free: {round(vm.available / (1024**3), 2)} GB / {round(vm.total / (1024**3), 2)} GB\n{top}"
             if check == "ports":
                 import socket
+
                 res = []
                 for port in (1339, 1340, 3001, 8771, 11434):
                     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
                         s.settimeout(0.4)
-                        up = (s.connect_ex(("127.0.0.1", port)) == 0)
+                        up = s.connect_ex(("127.0.0.1", port)) == 0
                     res.append(f":{port}={'UP' if up else 'DOWN'}")
                 return " | ".join(res)
             return f"Unknown diag check: {check}"
@@ -210,6 +269,7 @@ def _jarvis_exec_tool(name: str, args: dict) -> str:
         return f"Unknown tool: {name}"
     except Exception as e:
         return f"Tool {name} failed: {e}"
+
 
 _JARVIS_TOOL_SCHEMAS = [
     {
@@ -220,13 +280,22 @@ _JARVIS_TOOL_SCHEMAS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string", "description": "Absolute path to the file."},
-                    "start_line": {"type": "integer", "description": "1-based start line (default 1)."},
-                    "max_lines": {"type": "integer", "description": "Max lines to read (default 80, max 160)."}
+                    "path": {
+                        "type": "string",
+                        "description": "Absolute path to the file.",
+                    },
+                    "start_line": {
+                        "type": "integer",
+                        "description": "1-based start line (default 1).",
+                    },
+                    "max_lines": {
+                        "type": "integer",
+                        "description": "Max lines to read (default 80, max 160).",
+                    },
                 },
-                "required": ["path"]
-            }
-        }
+                "required": ["path"],
+            },
+        },
     },
     {
         "type": "function",
@@ -236,12 +305,18 @@ _JARVIS_TOOL_SCHEMAS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string", "description": "Log filename in JARVIS logs or full path."},
-                    "lines": {"type": "integer", "description": "Number of lines to return (default 30, max 80)."}
+                    "path": {
+                        "type": "string",
+                        "description": "Log filename in JARVIS logs or full path.",
+                    },
+                    "lines": {
+                        "type": "integer",
+                        "description": "Number of lines to return (default 30, max 80).",
+                    },
                 },
-                "required": ["path"]
-            }
-        }
+                "required": ["path"],
+            },
+        },
     },
     {
         "type": "function",
@@ -251,10 +326,13 @@ _JARVIS_TOOL_SCHEMAS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "limit": {"type": "integer", "description": "Max files to return (default 8, max 15)."}
-                }
-            }
-        }
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max files to return (default 8, max 15).",
+                    }
+                },
+            },
+        },
     },
     {
         "type": "function",
@@ -264,13 +342,18 @@ _JARVIS_TOOL_SCHEMAS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "check": {"type": "string", "enum": ["ports", "ram_procs", "adb_devices"]}
+                    "check": {
+                        "type": "string",
+                        "enum": ["ports", "ram_procs", "adb_devices"],
+                    }
                 },
-                "required": ["check"]
-            }
-        }
-    }
+                "required": ["check"],
+            },
+        },
+    },
 ]
+
+
 # --- END JARVIS OPERATOR TOOLS ---
 class TelemetryEngine:
     def __init__(self):
@@ -314,9 +397,23 @@ class TelemetryEngine:
             "freellmapi_3001": False,
             "port_31415_closed": True,
             "port_1339_owner": "FREE",
-            "ollama": {"online": False, "model": "Idle", "gpu_pct": 0, "vram_gb": 0.0, "cpu_fallback": False},
-            "fleet": {d["id"]: {"name": d["name"], "ip": d["ip"], "tcp": False, "adb": False} for d in ADB_FLEET},
-            "ml": {"status": "CALIBRATING", "health": 100.0, "samples": 0, "anomalies": []},
+            "ollama": {
+                "online": False,
+                "model": "Idle",
+                "gpu_pct": 0,
+                "vram_gb": 0.0,
+                "cpu_fallback": False,
+            },
+            "fleet": {
+                d["id"]: {"name": d["name"], "ip": d["ip"], "tcp": False, "adb": False}
+                for d in ADB_FLEET
+            },
+            "ml": {
+                "status": "CALIBRATING",
+                "health": 100.0,
+                "samples": 0,
+                "anomalies": [],
+            },
             "auto_heal_enabled": True,
             "pending_approvals": [],
             "last_audit": self.last_audit_msg,
@@ -359,7 +456,9 @@ class TelemetryEngine:
             hist.popleft()
         if len(hist) >= 3:
             self.circuit_open[fault_id] = now + 900
-            self._audit("BREAKER", fault_id, "trip", "Max 3 attempts/15m reached - paused")
+            self._audit(
+                "BREAKER", fault_id, "trip", "Max 3 attempts/15m reached - paused"
+            )
             return False
         hist.append(now)
         return True
@@ -414,7 +513,14 @@ while ($true) {
         while self.running:
             try:
                 proc = subprocess.Popen(
-                    ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_code],
+                    [
+                        "powershell.exe",
+                        "-NoProfile",
+                        "-WindowStyle",
+                        "Hidden",
+                        "-Command",
+                        ps_code,
+                    ],
                     stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL,
                     text=True,
@@ -454,9 +560,17 @@ while ($true) {
             return False
 
     def _poll_ollama(self) -> dict:
-        info = {"online": False, "model": "Idle", "gpu_pct": 0, "vram_gb": 0.0, "cpu_fallback": False}
+        info = {
+            "online": False,
+            "model": "Idle",
+            "gpu_pct": 0,
+            "vram_gb": 0.0,
+            "cpu_fallback": False,
+        }
         try:
-            with urllib.request.urlopen("http://127.0.0.1:11434/api/ps", timeout=1.0) as resp:
+            with urllib.request.urlopen(
+                "http://127.0.0.1:11434/api/ps", timeout=1.0
+            ) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 info["online"] = True
                 models = data.get("models", [])
@@ -465,9 +579,9 @@ while ($true) {
                     size = float(m.get("size", 0) or 0)
                     vram = float(m.get("size_vram", 0) or 0)
                     info["model"] = m.get("name", "Loaded")
-                    info["vram_gb"] = round(vram / (1024 ** 3), 2)
+                    info["vram_gb"] = round(vram / (1024**3), 2)
                     info["gpu_pct"] = int(round((vram / size) * 100)) if size > 0 else 0
-                    info["cpu_fallback"] = (size > 0 and vram == 0)
+                    info["cpu_fallback"] = size > 0 and vram == 0
         except Exception:
             pass
         return info
@@ -478,7 +592,10 @@ while ($true) {
         if check_adb and adb_bin:
             try:
                 out = subprocess.check_output(
-                    [adb_bin, "devices"], timeout=2.5, text=True, creationflags=CREATE_NO_WINDOW
+                    [adb_bin, "devices"],
+                    timeout=2.5,
+                    text=True,
+                    creationflags=CREATE_NO_WINDOW,
                 )
                 for line in out.splitlines():
                     if "\tdevice" in line:
@@ -498,7 +615,12 @@ while ($true) {
 
             prev_adb = self.state["fleet"].get(d["id"], {}).get("adb", False)
             adb_ok = (target in adb_connected) if check_adb else prev_adb
-            result[d["id"]] = {"name": d["name"], "ip": d["ip"], "tcp": tcp_ok, "adb": adb_ok}
+            result[d["id"]] = {
+                "name": d["name"],
+                "ip": d["ip"],
+                "tcp": tcp_ok,
+                "adb": adb_ok,
+            }
         return result
 
     def _score_ml(self, cpu_pct, gpu_pct, ram_pct, vmmem_gb, cpu_fallback, wifi_apipa):
@@ -526,7 +648,9 @@ while ($true) {
             if self.model is None or self.samples_since_fit >= 60:
                 try:
                     arr = np.array(self.feature_window, dtype=float)
-                    clf = IsolationForest(n_estimators=60, contamination=0.04, random_state=42)
+                    clf = IsolationForest(
+                        n_estimators=60, contamination=0.04, random_state=42
+                    )
                     clf.fit(arr)
                     self.model = clf
                     self.samples_since_fit = 0
@@ -551,17 +675,32 @@ while ($true) {
         else:
             status = "NOMINAL"
 
-        return {"status": status, "health": health, "samples": len(self.feature_window), "anomalies": anomalies}
+        return {
+            "status": status,
+            "health": health,
+            "samples": len(self.feature_window),
+            "anomalies": anomalies,
+        }
 
-    def _evaluate_healing(self, ollama_info, fleet_info, wifi_renew_interface, vmmem_gb):
-        if wifi_renew_interface and self.auto_heal_enabled and self._can_heal("wifi_apipa"):
+    def _evaluate_healing(
+        self, ollama_info, fleet_info, wifi_renew_interface, vmmem_gb
+    ):
+        if (
+            wifi_renew_interface
+            and self.auto_heal_enabled
+            and self._can_heal("wifi_apipa")
+        ):
             renewal = f'ipconfig /renew "{wifi_renew_interface}"'
             try:
                 subprocess.run(
                     ["ipconfig", "/renew", wifi_renew_interface],
-                    timeout=15, check=True, creationflags=CREATE_NO_WINDOW,
+                    timeout=15,
+                    check=True,
+                    creationflags=CREATE_NO_WINDOW,
                 )
-                self._audit("TIER-0", "wifi_apipa", renewal, "DHCP renewal returned success")
+                self._audit(
+                    "TIER-0", "wifi_apipa", renewal, "DHCP renewal returned success"
+                )
             except (OSError, subprocess.SubprocessError) as exc:
                 self._audit("TIER-0", "wifi_apipa", renewal, f"Failed: {exc}")
 
@@ -574,7 +713,10 @@ while ($true) {
                     try:
                         target = f"{d['ip']}:{d['port']}"
                         out = subprocess.check_output(
-                            [adb_bin, "connect", target], timeout=5, text=True, creationflags=CREATE_NO_WINDOW
+                            [adb_bin, "connect", target],
+                            timeout=5,
+                            text=True,
+                            creationflags=CREATE_NO_WINDOW,
                         ).strip()
                         self._audit("TIER-0", fault_id, f"adb connect {target}", out)
                     except Exception as e:
@@ -599,7 +741,11 @@ while ($true) {
             self.pending_approvals.pop("wsl_reclaim", None)
 
         deploy_lock = BASE_DIR / "adb_deploy.lock"
-        if self.auto_heal_enabled and not deploy_lock.exists() and self._can_heal("adb_mesh"):
+        if (
+            self.auto_heal_enabled
+            and not deploy_lock.exists()
+            and self._can_heal("adb_mesh")
+        ):
             adb_bin = find_adb()
             if adb_bin:
                 for d in ADB_FLEET:
@@ -607,28 +753,48 @@ while ($true) {
                     if self._tcp_open(d["ip"], d["port"], timeout=0.6):
                         try:
                             devs = subprocess.check_output(
-                                [adb_bin, "devices"], timeout=4, text=True, creationflags=CREATE_NO_WINDOW
+                                [adb_bin, "devices"],
+                                timeout=4,
+                                text=True,
+                                creationflags=CREATE_NO_WINDOW,
                             )
                             if f"{target}\tdevice" not in devs:
                                 out = subprocess.check_output(
-                                    [adb_bin, "connect", target], timeout=5, text=True, creationflags=CREATE_NO_WINDOW
+                                    [adb_bin, "connect", target],
+                                    timeout=5,
+                                    text=True,
+                                    creationflags=CREATE_NO_WINDOW,
                                 ).strip()
-                                self._audit("TIER-0", "adb_mesh", f"adb connect {target}", out)
+                                self._audit(
+                                    "TIER-0", "adb_mesh", f"adb connect {target}", out
+                                )
                         except Exception as exc:
-                            self._audit("TIER-0", "adb_mesh", f"adb connect {target}", f"Failed: {exc}")
+                            self._audit(
+                                "TIER-0",
+                                "adb_mesh",
+                                f"adb connect {target}",
+                                f"Failed: {exc}",
+                            )
 
         # Aggressive self-healing: clear breakers when conditions improve
-        self._reset_breakers_if_recovered(ollama_info, fleet_info, wifi_renew_interface, vmmem_gb)
+        self._reset_breakers_if_recovered(
+            ollama_info, fleet_info, wifi_renew_interface, vmmem_gb
+        )
 
-    def _reset_breakers_if_recovered(self, ollama_info: dict, fleet_info: dict, wifi_renew_interface: bool, vmmem_gb: float):
+    def _reset_breakers_if_recovered(
+        self,
+        ollama_info: dict,
+        fleet_info: dict,
+        wifi_renew_interface: bool,
+        vmmem_gb: float,
+    ):
         """Automatically clear circuit breakers when faults recover."""
         now = time.time()
         cleared = []
 
         # ADB connections recovered - clear breaker
         all_adb_connected = all(
-            f.get("tcp") and f.get("adb")
-            for f in fleet_info.values()
+            f.get("tcp") and f.get("adb") for f in fleet_info.values()
         )
         if all_adb_connected and "adb_mesh" in self.circuit_open:
             del self.circuit_open["adb_mesh"]
@@ -644,10 +810,17 @@ while ($true) {
                 f_item = fleet_info.get(d["id"], {})
                 fault_id = f"adb_{d['id']}"
                 target = f"{d['ip']}:{d['port']}"
-                if f_item.get("tcp") and not f_item.get("adb") and self._tcp_open(d["ip"], d["port"], timeout=0.8):
+                if (
+                    f_item.get("tcp")
+                    and not f_item.get("adb")
+                    and self._tcp_open(d["ip"], d["port"], timeout=0.8)
+                ):
                     try:
                         out = subprocess.check_output(
-                            [adb_bin, "connect", target], timeout=5, text=True, creationflags=CREATE_NO_WINDOW
+                            [adb_bin, "connect", target],
+                            timeout=5,
+                            text=True,
+                            creationflags=CREATE_NO_WINDOW,
                         ).strip()
                         self._audit("TIER-0", fault_id, f"adb connect {target}", out)
                         if fault_id in self.circuit_open:
@@ -655,9 +828,16 @@ while ($true) {
                             if self.heal_history.get(fault_id):
                                 self.heal_history[fault_id].clear()
                             cleared.append(fault_id)
-                            self._audit("BREAKER", fault_id, "auto-clear", "Device connected")
+                            self._audit(
+                                "BREAKER", fault_id, "auto-clear", "Device connected"
+                            )
                     except Exception as exc:
-                        self._audit("TIER-0", fault_id, f"adb connect {target}", f"Failed: {exc}")
+                        self._audit(
+                            "TIER-0",
+                            fault_id,
+                            f"adb connect {target}",
+                            f"Failed: {exc}",
+                        )
 
         # Clear failed model attempts if models are available
         if ollama_info.get("model") and "model_down" in self.circuit_open:
@@ -684,13 +864,21 @@ while ($true) {
     def execute_approved_action(self, action_id: str) -> dict:
         if action_id == "ollama_vulkan_reset":
             try:
-                subprocess.run(["taskkill", "/F", "/IM", "ollama.exe"], stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW)
+                subprocess.run(
+                    ["taskkill", "/F", "/IM", "ollama.exe"],
+                    stderr=subprocess.DEVNULL,
+                    creationflags=CREATE_NO_WINDOW,
+                )
                 time.sleep(1)
                 ollama_bin = shutil.which("ollama")
                 if ollama_bin:
-                    subprocess.Popen([ollama_bin, "serve"], creationflags=CREATE_NO_WINDOW)
+                    subprocess.Popen(
+                        [ollama_bin, "serve"], creationflags=CREATE_NO_WINDOW
+                    )
                 self.pending_approvals.pop(action_id, None)
-                self._audit("TIER-1", action_id, "restart ollama serve", "Approved & executed")
+                self._audit(
+                    "TIER-1", action_id, "restart ollama serve", "Approved & executed"
+                )
                 return {"ok": True, "msg": "Ollama Vulkan service restarted."}
             except Exception as e:
                 return {"ok": False, "msg": str(e)}
@@ -698,12 +886,24 @@ while ($true) {
         if action_id == "wsl_reclaim":
             try:
                 subprocess.run(
-                    ["wsl", "-d", "Ubuntu-24.04", "-u", "root", "--", "sh", "-c", "sync; echo 3 > /proc/sys/vm/drop_caches"],
+                    [
+                        "wsl",
+                        "-d",
+                        "Ubuntu-24.04",
+                        "-u",
+                        "root",
+                        "--",
+                        "sh",
+                        "-c",
+                        "sync; echo 3 > /proc/sys/vm/drop_caches",
+                    ],
                     timeout=10,
                     creationflags=CREATE_NO_WINDOW,
                 )
                 self.pending_approvals.pop(action_id, None)
-                self._audit("TIER-1", action_id, "wsl drop_caches", "Approved & executed")
+                self._audit(
+                    "TIER-1", action_id, "wsl drop_caches", "Approved & executed"
+                )
                 return {"ok": True, "msg": "WSL 2 caches reclaimed."}
             except Exception as e:
                 return {"ok": False, "msg": str(e)}
@@ -712,14 +912,16 @@ while ($true) {
 
     def sync_all_wires(self) -> dict:
         """Sync all ADB wires (Tailscale mesh) and return summary."""
-        summary_lines = []
         adb_bin = find_adb()
         if not adb_bin:
             return {"summary": "ADB not found in PATH", "ok": False}
 
         deploy_lock = BASE_DIR / "adb_deploy.lock"
         if deploy_lock.exists():
-            return {"summary": "Deployment lock active, skipping ADB mesh sync", "ok": True}
+            return {
+                "summary": "Deployment lock active, skipping ADB mesh sync",
+                "ok": True,
+            }
 
         if not self.auto_heal_enabled:
             return {"summary": "Auto-heal disabled, skipping ADB mesh sync", "ok": True}
@@ -732,16 +934,24 @@ while ($true) {
             if self._tcp_open(d["ip"], d["port"], timeout=0.6):
                 try:
                     devs = subprocess.check_output(
-                        [adb_bin, "devices"], timeout=4, text=True, creationflags=CREATE_NO_WINDOW
+                        [adb_bin, "devices"],
+                        timeout=4,
+                        text=True,
+                        creationflags=CREATE_NO_WINDOW,
                     )
                     if f"{target}\tdevice" not in devs:
                         out = subprocess.check_output(
-                            [adb_bin, "connect", target], timeout=5, text=True, creationflags=CREATE_NO_WINDOW
+                            [adb_bin, "connect", target],
+                            timeout=5,
+                            text=True,
+                            creationflags=CREATE_NO_WINDOW,
                         ).strip()
                         self._audit("TIER-0", "adb_mesh", f"adb connect {target}", out)
                         healed += 1
                 except Exception as exc:
-                    self._audit("TIER-0", "adb_mesh", f"adb connect {target}", f"Failed: {exc}")
+                    self._audit(
+                        "TIER-0", "adb_mesh", f"adb connect {target}", f"Failed: {exc}"
+                    )
 
         summary = f"Checked {checked} targets, healed {healed} connections"
         return {"summary": summary, "ok": True, "checked": checked, "healed": healed}
@@ -750,11 +960,17 @@ while ($true) {
         key = os.getenv("FREELLMAPI_KEY", "")
         headers = {"Authorization": f"Bearer {key}"} if key else {}
         try:
-            req = urllib.request.Request("http://127.0.0.1:3001/v1/models", headers=headers, method="GET")
+            req = urllib.request.Request(
+                "http://127.0.0.1:3001/v1/models", headers=headers, method="GET"
+            )
             with urllib.request.urlopen(req, timeout=1.5) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
                 models = payload.get("data") or []
-                avail = [m.get("id") for m in models if isinstance(m, dict) and m.get("available") and m.get("id")]
+                avail = [
+                    m.get("id")
+                    for m in models
+                    if isinstance(m, dict) and m.get("available") and m.get("id")
+                ]
                 preferred = ["gemini-4-hydrogen", "particle-1", "apertus-v1.5-8b"]
                 for p in preferred:
                     if p in avail:
@@ -769,7 +985,9 @@ while ($true) {
 
     def _probe_port_1339(self) -> tuple[bool, str | None]:
         try:
-            with urllib.request.urlopen("http://127.0.0.1:1339/v1/models", timeout=1.5) as resp:
+            with urllib.request.urlopen(
+                "http://127.0.0.1:1339/v1/models", timeout=1.5
+            ) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
                 models = payload.get("data") or []
                 if models and isinstance(models[0], dict) and models[0].get("id"):
@@ -778,7 +996,9 @@ while ($true) {
             pass
         return False, None
 
-    def _start_port_1339_fallback(self, wait_sec: int = 25) -> tuple[bool, str | None, str]:
+    def _start_port_1339_fallback(
+        self, wait_sec: int = 25
+    ) -> tuple[bool, str | None, str]:
         local_app = Path.home() / "AppData" / "Local"
         candidates = [
             local_app / "llama-cpp-vulkan" / "Start-Qwen4-1339.ps1",
@@ -787,7 +1007,11 @@ while ($true) {
         ]
         launcher = next((p for p in candidates if p.exists()), None)
         if not launcher:
-            return False, None, "Start-Qwen4-1339.ps1 not found in llama-cpp-vulkan, ShamimStack, or Tools."
+            return (
+                False,
+                None,
+                "Start-Qwen4-1339.ps1 not found in llama-cpp-vulkan, ShamimStack, or Tools.",
+            )
 
         pwsh_bin = shutil.which("pwsh") or shutil.which("powershell")
         if not pwsh_bin:
@@ -795,7 +1019,14 @@ while ($true) {
 
         try:
             subprocess.Popen(
-                [pwsh_bin, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(launcher)],
+                [
+                    pwsh_bin,
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(launcher),
+                ],
                 creationflags=CREATE_NO_WINDOW,
             )
         except Exception as exc:
@@ -807,7 +1038,11 @@ while ($true) {
             ok, model_id = self._probe_port_1339()
             if ok:
                 return True, model_id, f"Started via {launcher.name}"
-        return False, None, f"Timed out after {wait_sec}s waiting for 127.0.0.1:1339/v1/models."
+        return (
+            False,
+            None,
+            f"Timed out after {wait_sec}s waiting for 127.0.0.1:1339/v1/models.",
+        )
 
     def ask_jarvis(self, prompt: str) -> str:
         clean = prompt.strip()
@@ -816,22 +1051,41 @@ while ($true) {
         def _select_ollama_model(candidates: list[str]) -> str:
             if not candidates:
                 return "heretic-qwen3-4b:latest"
+
             def _rank(tag: str) -> tuple[int, int, str]:
                 t = tag.lower()
                 hq = 1 if ("heretic" in t and "qwen" in t) else 0
                 ver_pts = 0
-                for tok, pts in [("qwen3.8", 380), ("qwen3.6", 360), ("qwen3.5", 350), ("qwen3", 300), ("qwen2.5", 250), ("qwen", 200)]:
+                for tok, pts in [
+                    ("qwen3.8", 380),
+                    ("qwen3.6", 360),
+                    ("qwen3.5", 350),
+                    ("qwen3", 300),
+                    ("qwen2.5", 250),
+                    ("qwen", 200),
+                ]:
                     if tok in t:
                         ver_pts = max(ver_pts, pts)
-                fit_pts = 20 if any(sz in t for sz in ("4b", "7b", "8b", "9b", "12b", "14b")) else 0
+                fit_pts = (
+                    20
+                    if any(sz in t for sz in ("4b", "7b", "8b", "9b", "12b", "14b"))
+                    else 0
+                )
                 return (hq, ver_pts + fit_pts, tag)
+
             return max(candidates, key=_rank)
 
         def _get_ollama_models() -> list[str]:
             try:
-                with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=1.5) as resp:
+                with urllib.request.urlopen(
+                    "http://127.0.0.1:11434/api/tags", timeout=1.5
+                ) as resp:
                     tags = json.loads(resp.read().decode("utf-8")).get("models", [])
-                    return [str(m.get("name", "")).strip() for m in tags if str(m.get("name", "")).strip()]
+                    return [
+                        str(m.get("name", "")).strip()
+                        for m in tags
+                        if str(m.get("name", "")).strip()
+                    ]
             except Exception:
                 return []
 
@@ -843,43 +1097,61 @@ while ($true) {
         else:
             p1339_ok, p1339_model = self._probe_port_1339()
             ollama_models = _get_ollama_models()
-            ollama_active_model = _select_ollama_model(ollama_models) if ollama_models else None
+            ollama_active_model = (
+                _select_ollama_model(ollama_models) if ollama_models else None
+            )
             active_route = (
                 f"llama-server (:1339) -> `{p1339_model}`"
                 if p1339_ok
-                else (f"Ollama (:11434) -> `{ollama_active_model}`" if ollama_active_model else "Offline")
+                else (
+                    f"Ollama (:11434) -> `{ollama_active_model}`"
+                    if ollama_active_model
+                    else "Offline"
+                )
             )
 
         # Deterministic operational routing (instant response, zero 4B timeouts/hallucinations)
         if low in {"status", "sys", "health", "system status", "check status"}:
             with self.lock:
                 st = self.state
-            return "\\n".join([
-                "**System Status - ThinkPad P16s Gen 2 (Ryzen 7 PRO 7840U / Radeon 780M)**",
-                f"- **Active AI Route:** {active_route}",
-                f"- **Compute:** CPU {st.get('cpu_pct', 0)}% ({st.get('cpu_mhz', 0)} MHz) | GPU {st.get('gpu_pct', 0)}% | VRAM {st.get('vram_ded_gb', 0)} GB ded / {st.get('vram_shr_gb', 0)} GB shr",
-                f"- **Memory & Power:** RAM {st.get('ram_used_gb', 0)}/{st.get('ram_total_gb', 0)} GB ({st.get('ram_pct', 0)}%) | Vmmem {st.get('vmmem_gb', 0)} GB | Batt {st.get('battery_pct', 100)}% {'AC' if st.get('ac_plugged') else 'DC'}",
-                f"- **Network:** Wi-Fi APIPA = `{st.get('wifi_apipa', False)}` | FreeLLM(:3001) = `{'UP' if st.get('freellmapi_3001') else 'DOWN'}` | Port :31415 = `{'CLOSED' if st.get('port_31415_closed') else 'OPEN'}`",
-                f"- **ADB Fleet:** " + (
-                    ", ".join(
-                        f"{d.get('name')} ({d.get('ip')}: {'ADB+TCP' if d.get('adb') else ('TCP' if d.get('tcp') else 'DOWN')})"
-                        for d in st.get('fleet', {}).values()
-                    ) or "No fleet targets configured"
-                ),
-                f"- **Auto-Heal:** `{'Enabled' if st.get('auto_heal_enabled') else 'Disabled'}`",
-            ])
+            return "\\n".join(
+                [
+                    "**System Status - ThinkPad P16s Gen 2 (Ryzen 7 PRO 7840U / Radeon 780M)**",
+                    f"- **Active AI Route:** {active_route}",
+                    f"- **Compute:** CPU {st.get('cpu_pct', 0)}% ({st.get('cpu_mhz', 0)} MHz) | GPU {st.get('gpu_pct', 0)}% | VRAM {st.get('vram_ded_gb', 0)} GB ded / {st.get('vram_shr_gb', 0)} GB shr",
+                    f"- **Memory & Power:** RAM {st.get('ram_used_gb', 0)}/{st.get('ram_total_gb', 0)} GB ({st.get('ram_pct', 0)}%) | Vmmem {st.get('vmmem_gb', 0)} GB | Batt {st.get('battery_pct', 100)}% {'AC' if st.get('ac_plugged') else 'DC'}",
+                    f"- **Network:** Wi-Fi APIPA = `{st.get('wifi_apipa', False)}` | FreeLLM(:3001) = `{'UP' if st.get('freellmapi_3001') else 'DOWN'}` | Port :31415 = `{'CLOSED' if st.get('port_31415_closed') else 'OPEN'}`",
+                    "- **ADB Fleet:** "
+                    + (
+                        ", ".join(
+                            f"{d.get('name')} ({d.get('ip')}: {'ADB+TCP' if d.get('adb') else ('TCP' if d.get('tcp') else 'DOWN')})"
+                            for d in st.get("fleet", {}).values()
+                        )
+                        or "No fleet targets configured"
+                    ),
+                    f"- **Auto-Heal:** `{'Enabled' if st.get('auto_heal_enabled') else 'Disabled'}`",
+                ]
+            )
 
-        if low in {"monitor wifi", "test wifi issues", "test wifi", "check wifi", "wifi"}:
+        if low in {
+            "monitor wifi",
+            "test wifi issues",
+            "test wifi",
+            "check wifi",
+            "wifi",
+        }:
             with self.lock:
                 apipa_flag = bool(self.state.get("wifi_apipa", False))
             pwsh_bin = shutil.which("pwsh") or shutil.which("powershell")
             detail = "Physical Wi-Fi adapter check unavailable."
             if pwsh_bin:
-                ps_cmd = '$a = Get-NetAdapter | Where-Object { $_.HardwareInterface -and $_.InterfaceType -eq 71 -and $_.Name -notmatch \\\'[*?]\\\' } | Select-Object -First 1; if (-not $a) { \\\'No physical Wi-Fi adapter found.\\\' } else { $ip = (Get-NetIPConfiguration -InterfaceIndex $a.ifIndex -ErrorAction SilentlyContinue); $v4 = ($ip.IPv4Address | Select-Object -First 1).IPAddress; $gw = ($ip.IPv4DefaultGateway | Select-Object -First 1).NextHop; \\\'"$($a.Name) [ifIndex $($a.ifIndex)]: Status=$($a.Status), IPv4=$v4, GW=$gw"\\\' }'
+                ps_cmd = "$a = Get-NetAdapter | Where-Object { $_.HardwareInterface -and $_.InterfaceType -eq 71 -and $_.Name -notmatch \\'[*?]\\' } | Select-Object -First 1; if (-not $a) { \\'No physical Wi-Fi adapter found.\\' } else { $ip = (Get-NetIPConfiguration -InterfaceIndex $a.ifIndex -ErrorAction SilentlyContinue); $v4 = ($ip.IPv4Address | Select-Object -First 1).IPAddress; $gw = ($ip.IPv4DefaultGateway | Select-Object -First 1).NextHop; \\'\"$($a.Name) [ifIndex $($a.ifIndex)]: Status=$($a.Status), IPv4=$v4, GW=$gw\"\\' }"
                 try:
                     detail = subprocess.check_output(
                         [pwsh_bin, "-NoProfile", "-Command", ps_cmd],
-                        timeout=5, text=True, creationflags=CREATE_NO_WINDOW
+                        timeout=5,
+                        text=True,
+                        creationflags=CREATE_NO_WINDOW,
                     ).strip()
                 except Exception as exc:
                     detail = f"Adapter probe error: {exc}"
@@ -892,11 +1164,13 @@ while ($true) {
 
         if low in {"adb", "heal adb", "sync wires", "wires"}:
             res = self.sync_all_wires()
-            return f"**WIRES & ADB Watchdog Sync**\\n- {res.get('summary', 'Completed')}"
+            return (
+                f"**WIRES & ADB Watchdog Sync**\\n- {res.get('summary', 'Completed')}"
+            )
 
-        if any(k in low for k in ("upgrade", "switch", "use", "restart", "reconfigure")) and any(
-            m in low for m in ("qwen4", "heretic", "35b", "1339", "model")
-        ):
+        if any(
+            k in low for k in ("upgrade", "switch", "use", "restart", "reconfigure")
+        ) and any(m in low for m in ("qwen4", "heretic", "35b", "1339", "model")):
             if p1339_ok:
                 return f"**Endpoint Active:** JARVIS is already routed to `{p1339_model}` on `http://127.0.0.1:1339/v1`"
             started, booted_model, note = self._start_port_1339_fallback()
@@ -904,7 +1178,9 @@ while ($true) {
                 with self.lock:
                     self.state["port_1339_owner"] = "ACTIVE"
                 return f"**Port :1339 Started ({note}):** JARVIS is now routed to `{booted_model}` on `http://127.0.0.1:1339/v1`"
-            return f"**Port :1339 Auto-Start Fallback:** {note} Staying on {active_route}."
+            return (
+                f"**Port :1339 Auto-Start Fallback:** {note} Staying on {active_route}."
+            )
 
         # General chat prompts -> prefer FreeLLM API on :3001, then :1339, then Ollama :11434
         with self.lock:
@@ -926,16 +1202,26 @@ while ($true) {
             endpoint = "http://127.0.0.1:11434/api/chat"
             model = ollama_active_model or "heretic-qwen3-4b:latest"
 
-        payload = json.dumps({
-            "model": model,
-            "messages": [
-                {"role": "system", "content": sys_msg + "\\n\\n[Workstation Telemetry]\\n" + snap},
-                {"role": "user", "content": clean},
-            ],
-            "stream": False,
-        }).encode("utf-8")
+        payload = json.dumps(
+            {
+                "model": model,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": sys_msg + "\\n\\n[Workstation Telemetry]\\n" + snap,
+                    },
+                    {"role": "user", "content": clean},
+                ],
+                "stream": False,
+            }
+        ).encode("utf-8")
 
-        req = urllib.request.Request(endpoint, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+        req = urllib.request.Request(
+            endpoint,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
         try:
             with urllib.request.urlopen(req, timeout=90.0) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
@@ -957,8 +1243,8 @@ while ($true) {
             cpu_mhz = int(freq.current) if freq else 0
             vm = psutil.virtual_memory()
             ram_pct = round(vm.percent, 1)
-            ram_used = round(vm.used / (1024 ** 3), 2)
-            ram_total = round(vm.total / (1024 ** 3), 2)
+            ram_used = round(vm.used / (1024**3), 2)
+            ram_total = round(vm.total / (1024**3), 2)
             batt = psutil.sensors_battery()
             batt_pct = int(round(batt.percent)) if batt else 100
             ac_plugged = bool(batt.power_plugged) if batt else True
@@ -972,11 +1258,18 @@ while ($true) {
             p31415_closed = not self._tcp_open(31415)
             p1339_owner = "ACTIVE" if self._tcp_open(1339) else "FREE"
             ml_info = self._score_ml(
-                cpu_pct, pdh["gpu_pct"], ram_pct, pdh["vmmem_gb"],
-                ollama_info["cpu_fallback"], pdh["wifi_apipa"]
+                cpu_pct,
+                pdh["gpu_pct"],
+                ram_pct,
+                pdh["vmmem_gb"],
+                ollama_info["cpu_fallback"],
+                pdh["wifi_apipa"],
             )
             self._evaluate_healing(
-                ollama_info, fleet_info, pdh.get("wifi_renew_interface"), pdh["vmmem_gb"]
+                ollama_info,
+                fleet_info,
+                pdh.get("wifi_renew_interface"),
+                pdh["vmmem_gb"],
             )
 
             new_state = {
@@ -1012,11 +1305,20 @@ while ($true) {
                     conn = sqlite3.connect(DB_PATH)
                     conn.execute(
                         "INSERT OR REPLACE INTO telemetry VALUES (?,?,?,?,?,?,?)",
-                        (new_state["timestamp"], cpu_pct, pdh["gpu_pct"], ram_pct,
-                         pdh["vram_ded_gb"] + pdh["vram_shr_gb"], pdh["vmmem_gb"], ml_info["health"])
+                        (
+                            new_state["timestamp"],
+                            cpu_pct,
+                            pdh["gpu_pct"],
+                            ram_pct,
+                            pdh["vram_ded_gb"] + pdh["vram_shr_gb"],
+                            pdh["vmmem_gb"],
+                            ml_info["health"],
+                        ),
                     )
                     if tick % 100 == 0:
-                        conn.execute("DELETE FROM telemetry WHERE ts NOT IN (SELECT ts FROM telemetry ORDER BY ts DESC LIMIT 15000)")
+                        conn.execute(
+                            "DELETE FROM telemetry WHERE ts NOT IN (SELECT ts FROM telemetry ORDER BY ts DESC LIMIT 15000)"
+                        )
                     conn.commit()
                     conn.close()
                 except Exception:
@@ -1059,7 +1361,9 @@ class HudHandler(BaseHTTPRequestHandler):
 
         if self.path == "/toggle-heal":
             ENGINE.auto_heal_enabled = not ENGINE.auto_heal_enabled
-            ENGINE._audit("USER", "toggle", "auto_heal", f"Set to {ENGINE.auto_heal_enabled}")
+            ENGINE._audit(
+                "USER", "toggle", "auto_heal", f"Set to {ENGINE.auto_heal_enabled}"
+            )
             self._send_json({"auto_heal_enabled": ENGINE.auto_heal_enabled})
         elif self.path == "/approve":
             self._send_json(ENGINE.execute_approved_action(body.get("id", "")))
@@ -1070,11 +1374,19 @@ class HudHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True})
         elif self.path == "/sync-wires":
             import socket
+
             ports_status = {}
-            for name, port in (("Ollama", 11434), ("FreeLLM", 3001), ("Atomic1339", 1339), ("Port1340", 1340)):
+            for name, port in (
+                ("Ollama", 11434),
+                ("FreeLLM", 3001),
+                ("Atomic1339", 1339),
+                ("Port1340", 1340),
+            ):
                 with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
                     s.settimeout(0.4)
-                    ports_status[name] = "UP" if s.connect_ex(("127.0.0.1", port)) == 0 else "DOWN"
+                    ports_status[name] = (
+                        "UP" if s.connect_ex(("127.0.0.1", port)) == 0 else "DOWN"
+                    )
             with ENGINE.lock:
                 fleet = ENGINE.state.get("fleet", {})
             summary = (
@@ -1082,7 +1394,15 @@ class HudHandler(BaseHTTPRequestHandler):
                 f"Atomic(:1339)={ports_status['Atomic1339']}, :1340={ports_status['Port1340']} | "
                 f"Fleet={json.dumps(fleet)}"
             )
-            self._send_json({"ok": True, "summary": summary, "message": summary, "reply": summary, "ports": ports_status})
+            self._send_json(
+                {
+                    "ok": True,
+                    "summary": summary,
+                    "message": summary,
+                    "reply": summary,
+                    "ports": ports_status,
+                }
+            )
         elif self.path == "/ask":
             reply = ENGINE.ask_jarvis(body.get("prompt", ""))
             self._send_json({"reply": reply})

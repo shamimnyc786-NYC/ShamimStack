@@ -124,5 +124,17 @@ rocm-sdk-libraries-gfx110x-all = [
   { index = "rocm-gfx1100", marker = "sys_platform == 'win32'" },
 ]
 
+[tool.ruff.lint]
+# Pinned so a new ruff release cannot silently widen the rule set and break CI.
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+# Upstream sets environment variables before importing torch-dependent modules.
+"src/heretic/main.py" = ["E402"]
+"src/heretic/model.py" = ["E402"]
+# Legacy one-shot patch scripts keep their imports next to the code that uses them.
+"apply_fixes.py" = ["E402"]
+"fix_duplicates.py" = ["E402"]
+
 [tool.uv.build-backend]
 module-name = "heretic"

@@ -1,4 +1,5 @@
 from __future__ import annotations
+
 import datetime
 import py_compile
 import shutil
@@ -44,7 +45,9 @@ new_wifi_block = """    $wifiAdapters = Get-NetAdapter | Where-Object {
 if old_wifi_block not in src:
     raise RuntimeError("Could not locate expected Wi-Fi APIPA block in hud_engine.py")
 src = src.replace(old_wifi_block, new_wifi_block, 1)
-print("[OK] Patched physical Wi-Fi APIPA filter (excluded Wi-Fi Direct virtual adapters)")
+print(
+    "[OK] Patched physical Wi-Fi APIPA filter (excluded Wi-Fi Direct virtual adapters)"
+)
 
 # 2. Add Tailscale ADB watchdog auto-heal inside _evaluate_healing
 old_heal_tail = """        else:
@@ -90,7 +93,7 @@ e_idx = src.find(end_marker)
 if s_idx == -1 or e_idx == -1 or e_idx <= s_idx:
     raise RuntimeError("Could not locate ask_jarvis method boundaries in hud_engine.py")
 
-new_ask_jarvis = r'''    def _probe_port_1339(self) -> tuple[bool, str | None]:
+new_ask_jarvis = r"""    def _probe_port_1339(self) -> tuple[bool, str | None]:
         try:
             with urllib.request.urlopen("http://127.0.0.1:1339/v1/models", timeout=1.5) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
@@ -291,7 +294,7 @@ new_ask_jarvis = r'''    def _probe_port_1339(self) -> tuple[bool, str | None]:
         except Exception as e:
             return f"Jarvis query failed ({ollama_active_model}): {e}"
 
-'''
+"""
 
 patched_src = src[:s_idx] + new_ask_jarvis + src[e_idx:]
 
@@ -299,4 +302,3 @@ compile(patched_src, str(TARGET), "exec")
 TARGET.write_text(patched_src, encoding="utf-8")
 py_compile.compile(str(TARGET), doraise=True)
 print(f"[PASS] Patched and bytecode-compiled {TARGET}")
-

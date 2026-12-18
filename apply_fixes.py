@@ -90,7 +90,7 @@ if s_idx == -1 or e_idx == -1 or e_idx <= s_idx:
 # PowerShell command - carefully escaped for Python string
 ps_cmd_template = r'$a = Get-NetAdapter | Where-Object { $_.HardwareInterface -and $_.InterfaceType -eq 71 -and $_.Name -notmatch \'[*?]\' } | Select-Object -First 1; if (-not $a) { \'No physical Wi-Fi adapter found.\' } else { $ip = (Get-NetIPConfiguration -InterfaceIndex $a.ifIndex -ErrorAction SilentlyContinue); $v4 = ($ip.IPv4Address | Select-Object -First 1).IPAddress; $gw = ($ip.IPv4DefaultGateway | Select-Object -First 1).NextHop; \'"$($a.Name) [ifIndex $($a.ifIndex)]: Status=$($a.Status), IPv4=$v4, GW=$gw"\' }'
 
-new_ask_jarvis = f'''    def _probe_port_1339(self) -> tuple[bool, str | None]:
+new_ask_jarvis = f"""    def _probe_port_1339(self) -> tuple[bool, str | None]:
         try:
             with urllib.request.urlopen("http://127.0.0.1:1339/v1/models", timeout=1.5) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
@@ -270,7 +270,7 @@ new_ask_jarvis = f'''    def _probe_port_1339(self) -> tuple[bool, str | None]:
         except Exception as e:
             return f"Jarvis query failed ({{model}}): {{e}}"
 
-'''
+"""
 
 # Replace the entire ask_jarvis method (from start_marker to just before end_marker)
 src = src[:s_idx] + new_ask_jarvis + src[e_idx:]
@@ -285,6 +285,7 @@ print(f"[OK] Wrote patched hud_engine.py ({len(src)} chars)")
 
 # Validate syntax
 import py_compile
+
 try:
     py_compile.compile(str(TARGET), doraise=True)
     print("[OK] Syntax validation passed")
@@ -292,7 +293,7 @@ except py_compile.PyCompileError as e:
     print(f"[ERROR] Syntax validation failed: {e}")
     # Restore backup
     shutil.copy2(backup, TARGET)
-    print(f"[OK] Restored backup")
+    print("[OK] Restored backup")
     raise
 
 print("\nAll fixes applied successfully!")

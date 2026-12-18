@@ -45,9 +45,11 @@ s_idx = min(valid_starts) if valid_starts else -1
 e_idx = src.find("    def _main_loop(self):")
 
 if s_idx == -1 or e_idx == -1 or e_idx <= s_idx:
-    raise RuntimeError(f"Invalid boundaries in hud_engine.py: s_idx={s_idx}, e_idx={e_idx}")
+    raise RuntimeError(
+        f"Invalid boundaries in hud_engine.py: s_idx={s_idx}, e_idx={e_idx}"
+    )
 
-replacement_block = '''    def _probe_openai_port(self, port: int) -> tuple[bool, str | None]:
+replacement_block = """    def _probe_openai_port(self, port: int) -> tuple[bool, str | None]:
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/models", timeout=1.5) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
@@ -282,7 +284,7 @@ replacement_block = '''    def _probe_openai_port(self, port: int) -> tuple[bool
         except Exception as e:
             return f"Jarvis query failed ({ollama_active_model}): {e}"
 
-'''
+"""
 
 patched = src[:s_idx] + replacement_block + src[e_idx:]
 compile(patched, str(TARGET), "exec")
