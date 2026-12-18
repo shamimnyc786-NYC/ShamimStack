@@ -1,7 +1,7 @@
 """opencode as the JARVIS brain.
 
 - Questions go to a read-only opencode agent.
-- Code requests ("enhance transcriber", "make ui enhancements") run in a throwaway git
+- Code requests (`code: enhance transcriber`, `code: make ui enhancements`) run in a throwaway git
   worktree seeded with the project's current working state. Nothing touches the real
   checkout until the user types `apply`.
 - The agents have no shell and no web access (see _AGENTS).
@@ -14,7 +14,9 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HOME = Path.home()
@@ -27,8 +29,8 @@ PROJECTS = {
 }
 DEFAULT_MODEL = "freellmapi/auto"
 # Magnitude (127.0.0.1:10100/inference/v1) is reached through opencode's own `magnitude` provider.
-LOCAL_MODEL = ("magnitude/hf:OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/v2/"
-               "Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q3_K_XL-00001-of-00002.gguf")
+# Kept loaded in Magnitude; chat() asks it in parallel with the main brain.
+LOCAL_MODEL = "magnitude/local:deepseek-v4-pro-qwen3.5-4b-uncensored-heretic-q8_0:823155fa9c9f"
 BRAIN_PREFIXES = ("freellmapi/", "magnitude/")
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -52,7 +54,17 @@ _AGENTS = {
 }
 
 
+_agents_lock = threading.Lock()
+
+
 def _ensure_agents():
+    # chat() runs two _run calls in parallel; without the lock both can rewrite the same file
+    # while the other's opencode process is reading it.
+    with _agents_lock:
+        _write_agents()
+
+
+def _write_agents():
     d = HOME / ".config" / "opencode" / "agents"
     d.mkdir(parents=True, exist_ok=True)
     for name, text in _AGENTS.items():
@@ -89,16 +101,21 @@ def _exe():
     return found
 
 
-def _run(agent, prompt, cwd, timeout):
+def _run(agent, prompt, cwd, timeout, model=None):
     _ensure_agents()
-    model = _model()
+    model = model or _model()
     cmd = [_exe(), "run", "--standalone", "--format", "json", "--archived",
            "--agent", agent, "-m", model, "--", prompt]
-    p = subprocess.run(cmd, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", timeout=timeout, creationflags=_NO_WINDOW,
-                       env=dict(os.environ, PWD=str(cwd)))
+    p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True, encoding="utf-8", errors="replace", creationflags=_NO_WINDOW,
+                         env=dict(os.environ, PWD=str(cwd)))
+    try:
+        stdout, stderr = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_tree(p)
+        raise
     texts, errors = [], []
-    for line in p.stdout.splitlines():
+    for line in stdout.splitlines():
         try:
             e = json.loads(line)
         except ValueError:
@@ -108,8 +125,17 @@ def _run(agent, prompt, cwd, timeout):
         elif e.get("type") == "error":
             errors.append(json.dumps(e.get("error", e))[:400])
     if p.returncode != 0 or errors or not texts:
-        raise RuntimeError("; ".join(errors) or p.stderr.strip()[-400:] or "opencode returned no text")
+        raise RuntimeError("; ".join(errors) or stderr.strip()[-400:] or "opencode returned no text")
     return texts[-1], model
+
+
+def _kill_tree(p):
+    """Stop a process and its children (Popen.kill alone leaves opencode's child processes running on Windows)."""
+    subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, creationflags=_NO_WINDOW)
+    try:
+        p.communicate(timeout=10)
+    except subprocess.TimeoutExpired:
+        p.kill()
 
 
 def _git(cwd, *args, env=None, input=None):
@@ -178,7 +204,10 @@ def _compile_errors(repo, wd, paths):
     return errs or {"Gradle failed: " + p.stderr.strip()[-600:]}
 
 
-def _verify(name, repo, wd, base, patch):
+_baseline_errors = {}  # (base commit, modules touched) -> compile errors without the change
+
+
+def _verify(name, repo, wd, base):
     """(status, new_errors). status is a sentence for the user."""
     paths = _git(wd, "diff", "--cached", "--name-only", base).decode("utf-8", "replace").splitlines()
     if name != "remoni":
@@ -189,16 +218,22 @@ def _verify(name, repo, wd, base, patch):
         errs = _compile_errors(repo, wd, paths)
         if not errs:
             return "Compile check: PASSED.", set()
-        clean = TASK_ROOT / (wd.name + "-baseline")
-        _git(repo, "worktree", "add", "--detach", str(clean), base)
-        try:
-            before = _compile_errors(repo, clean, paths)
-        finally:
+        # The baseline only depends on the snapshot and the modules compiled, so the second
+        # _verify after the fix pass reuses it instead of another cold Gradle build.
+        key = (base, frozenset(x.split("/")[0] for x in paths))
+        before = _baseline_errors.get(key)
+        if before is None:
+            clean = TASK_ROOT / (wd.name + "-baseline")
+            _git(repo, "worktree", "add", "--detach", str(clean), base)
             try:
-                _git(repo, "worktree", "remove", "--force", str(clean))
-            except RuntimeError:
-                shutil.rmtree(clean, ignore_errors=True)
-                _git(repo, "worktree", "prune")
+                before = _compile_errors(repo, clean, paths)
+            finally:
+                try:
+                    _git(repo, "worktree", "remove", "--force", str(clean))
+                except RuntimeError:
+                    shutil.rmtree(clean, ignore_errors=True)
+                    _git(repo, "worktree", "prune")
+            _baseline_errors[key] = before
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         return f"Compile check could not run ({type(exc).__name__}).", set()
     new = errs - before
@@ -208,7 +243,21 @@ def _verify(name, repo, wd, base, patch):
             f"({len(before)} errors, e.g. {sorted(before)[0][:220]}). No new errors were seen."), set()
 
 
+_task_lock = threading.Lock()
+
+
 def _code_task(prompt):
+    # The HUD serves requests on parallel threads. Without this, two code tasks could both pass the
+    # pending check, and the second _save(pending=...) would orphan the first task's worktree and patch.
+    if not _task_lock.acquire(blocking=False):
+        return "A code task is already running. Wait for it to finish, then `apply` or `discard` it."
+    try:
+        return _code_task_locked(prompt)
+    finally:
+        _task_lock.release()
+
+
+def _code_task_locked(prompt):
     pending = _state().get("pending")
     if pending:
         return f"There is already a change waiting for review ({pending['prompt']}).\nType `apply` or `discard` first."
@@ -226,7 +275,7 @@ def _code_task(prompt):
         _git(wd, "add", "-A")
         status, new_errors = "", set()
         if _git(wd, "diff", "--cached", "--name-only", base):
-            status, new_errors = _verify(name, repo, wd, base, None)
+            status, new_errors = _verify(name, repo, wd, base)
         if new_errors:
             try:
                 fix, _ = _run("jarvis-code", f"You were asked: {prompt}\nYour edits are already in the files, but they cause these "
@@ -235,7 +284,7 @@ def _code_task(prompt):
             except Exception as exc:
                 summary += f"\n\n(The automatic fix pass did not finish: {type(exc).__name__})"
             _git(wd, "add", "-A")
-            status, new_errors = _verify(name, repo, wd, base, None)
+            status, new_errors = _verify(name, repo, wd, base)
         patch = _git(wd, "diff", "--cached", "--binary", base)
         stat = _git(wd, "diff", "--cached", "--stat", base).decode("utf-8", "replace").rstrip()
     except Exception as exc:
@@ -270,9 +319,8 @@ def _discard():
     return "Discarded. Your project was not changed."
 
 
-_CODE = re.compile(r"^(?:(?:hey|ok|okay|jarvis|please|can you|could you|i want you to|i need you to)[,\s]+)*"
-                   r"(?:code:|(?:enhance|enhace|improve|fix|add|make|change|update|refactor|implement|redesign|polish|"
-                   r"remove|rename|create|build|clean up|optimi[sz]e)\b)", re.I)
+# Code tasks need an explicit `code:` prefix, so everyday requests ("add a reminder") stay chat.
+_CODE = re.compile(r"^(?:(?:hey|ok|okay|jarvis|please)[,\s]+)*code\s*:\s*(.+)", re.I | re.S)
 _RESERVED = {"fix fleet"}
 
 
@@ -344,18 +392,31 @@ def command(prompt):
             return "Brains: FreeLLMAPI (:3001) or Magnitude (:10100). Use `use auto`, `use local`, or `use freellmapi/|magnitude/<model>`."
         _save(model=choice)
         return f"JARVIS brain is now {choice}"
-    if _CODE.match(text):
+    m = _CODE.match(text)
+    if m:
         try:
-            return _code_task(text)
+            return _code_task(m[1].strip())
         except Exception as exc:
             return f"[opencode] Could not start the task: {type(exc).__name__}: {str(exc)[:500]}"
     return None
 
 
 def chat(prompt, system_prompt=""):
-    """Read-only answer from opencode, or None so the caller can use its fallback router."""
-    try:
-        text = f"{system_prompt}\n\nUser request:\n{prompt}" if system_prompt else prompt
-        return _run("jarvis-ask", text, PROJECTS[_pick_project(prompt)], timeout=180)[0]
-    except Exception:
+    """Read-only answer: the main brain and the local Magnitude model run in parallel.
+    Both answers are returned, labelled; if one fails the other stands alone. None if both fail."""
+    text = f"{system_prompt}\n\nUser request:\n{prompt}" if system_prompt else prompt
+    cwd = PROJECTS[_pick_project(prompt)]
+    models = list(dict.fromkeys([_model(), LOCAL_MODEL]))  # one run if the brain is already the local model
+    with ThreadPoolExecutor(max_workers=len(models)) as pool:
+        futures = [pool.submit(_run, "jarvis-ask", text, cwd, 180, m) for m in models]
+        answers = []
+        for f in futures:
+            try:
+                answers.append(f.result())
+            except Exception:
+                pass
+    if not answers:
         return None
+    if len(answers) == 1:
+        return answers[0][0]
+    return "\n\n".join(f"[{m.split('/', 1)[0]}] {t}" for t, m in answers)

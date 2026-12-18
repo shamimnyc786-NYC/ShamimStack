@@ -258,8 +258,10 @@ function Send-ToChief {
 
 # Window Drag & Chrome Events
 $HeaderDragBar.Add_MouseLeftButtonDown({ if ($_.ButtonState -eq 'Pressed') { $window.DragMove() } })
-$PanelOrb.Add_MouseLeftButtonDown({ if ($_.ButtonState -eq 'Pressed') { $window.DragMove() } })
-$PanelOrb.Add_MouseDoubleClick({ Show-FullHud })
+$PanelOrb.Add_MouseLeftButtonDown({
+    if ($_.ClickCount -ge 2) { $_.Handled = $true; Show-FullHud; return }
+    if ($_.ButtonState -eq 'Pressed') { $window.DragMove() }
+})
 
 $BtnPin.Add_Click({
     $window.Topmost = -not $window.Topmost
@@ -508,4 +510,12 @@ $window.Add_Closed({
     $notifyIcon.Dispose()
 })
 $timer.Start()
+# === JARVIS_EMBED_AVD_CGUARD ===
+try {
+    if (Test-Path -LiteralPath 'E:\Tools\Jarvis-AvdHudPanel.ps1') {
+        . 'E:\Tools\Jarvis-AvdHudPanel.ps1'
+        Mount-JarvisAvdPanel -Window $window
+    }
+} catch {}
+# === END_JARVIS_EMBED_AVD_CGUARD ===
 $null = $window.ShowDialog()

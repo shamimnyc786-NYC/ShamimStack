@@ -92,6 +92,8 @@ class Diagnostics:
 
 
 class ObservedHandler(BaseHTTPRequestHandler):
+    diagnostics: "Diagnostics"
+
     def send_response(self, code, message=None):
         self.diagnostics.record(getattr(self, "command", None), getattr(self, "path", ""), code)
         super().send_response(code, message)

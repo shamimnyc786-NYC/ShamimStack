@@ -7,7 +7,7 @@ $createdNew = $false
 $mutex = [System.Threading.Mutex]::new($true, "Global\ShamimStack-Jarvis-ChiefOfStaff", [ref]$createdNew)
 if (-not $createdNew) { return }
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-$StackDir  = Join-Path $env:USERPROFILE "ShamimStack"
+$StackDir  = "E:\Workspaces\ShamimStack"
 $LogDir    = $env:SHAMIMSTACK_DATA_DIR ?? (Join-Path $env:USERPROFILE ".shamimstack")
 if (-not $env:SHAMIMSTACK_RELAY_TOKEN) {
     $env:SHAMIMSTACK_RELAY_TOKEN = [Environment]::GetEnvironmentVariable('SHAMIMSTACK_RELAY_TOKEN', 'User')

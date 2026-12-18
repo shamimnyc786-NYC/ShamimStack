@@ -97,7 +97,9 @@ def load_studio_opencode_spec() -> dict[str, Any]:
                 continue
             cmd = str(spec.get("command") or "").strip()
             args = [str(a) for a in (spec.get("args") or [])]
-            env_map = spec.get("env") if isinstance(spec.get("env"), dict) else {}
+            env_map = spec.get("env") or {}
+            if not isinstance(env_map, dict):
+                env_map = {}
             if "opencode" not in cmd.lower() and "opencode" not in name.lower():
                 continue
 

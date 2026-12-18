@@ -1,6 +1,7 @@
 import datetime
 import json
 import os
+import socket
 import threading
 import urllib.error
 import urllib.request
@@ -88,7 +89,7 @@ class RelayServer(ThreadingHTTPServer):
         self.slots = threading.BoundedSemaphore(workers)
         super().__init__(address, handler)
 
-    def process_request(self, request, client_address):
+    def process_request(self, request: socket.socket, client_address):  # type: ignore[override]
         request.settimeout(10)
         if not self.slots.acquire(blocking=False):
             try:

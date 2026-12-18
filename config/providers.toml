@@ -2,7 +2,7 @@
 # Read by local_delegate.py (Python's built-in tomllib). Secrets never go here:
 # each provider names the environment variable that holds its key.
 version = 1
-updated = 2026-12-15
+updated = 2026-12-17
 engine = "magnitude"          # the only local model server; owns the GPU
 
 [providers.magnitude]
@@ -23,6 +23,13 @@ model = "hf:OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/v2/Qwen4-35B-A3
 context_tokens = 65536
 timeout_seconds = 300
 notes = "30.9 GB, part streamed from D:. Code, plans, long reasoning."
+
+[providers.openclaw]
+kind = "openai-compatible"
+base_url = "http://127.0.0.1:18789/v1"
+api_key_env = "OPENCLAW_API_KEY"
+model = "default"
+requires_internet = false
 
 [providers.anthropic]
 kind = "anthropic-messages"
@@ -71,9 +78,10 @@ never_for_tags = ["private", "credentials", "family"]
 [ports]
 8771 = "Jarvis HUD (native, 127.0.0.1)"
 8772 = "HUD telemetry container (127.0.0.1)"
+18789 = "OpenClaw gateway (loopback-only)"
 # 8773 retired (ChatGPT relay)
 3001 = "freellmapi container (127.0.0.1)"
-10100 = "Magnitude (this PC and Docker; tailnet blocked by ShamimStack-Block-10100-Remote)"
+10100 = "Magnitude (loopback-only, API key required)"
 
 [devices]                     # address by Tailscale MagicDNS name, not 100.x IPs
 galaxy-a56 = { adb_port = 5555 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """J.A.R.V.I.S. Executive Status Report"""
-import subprocess, json, os, socket
+import subprocess, json, os, shutil, socket
 from datetime import datetime
 
 print('=' * 60)
@@ -52,10 +52,10 @@ for host, port, name in hosts:
 # Storage
 print('\n--- STORAGE ---')
 for drive in 'C D E'.split():
-    s = os.statvfs(f'{drive}:')
-    free_gb = round(s.f_bavail * s.f_frsize / (1024**3), 1)
-    total_gb = round(s.f_blocks * s.f_frsize / (1024**3), 1)
-    used_pct = round((1 - s.f_bavail / s.f_blocks) * 100, 1)
+    s = shutil.disk_usage(f'{drive}:\\')
+    free_gb = round(s.free / (1024**3), 1)
+    total_gb = round(s.total / (1024**3), 1)
+    used_pct = round((1 - s.free / s.total) * 100, 1)
     print(f'  {drive}: {free_gb} GB free / {total_gb} GB total ({used_pct}% used)')
 
 # Build system check

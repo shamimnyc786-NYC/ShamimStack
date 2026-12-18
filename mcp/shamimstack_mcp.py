@@ -1,95 +1,74 @@
+"""ShamimStack JARVIS MCP Server (MCP SDK 2.x compatible, with 1.x fallback)."""
+from __future__ import annotations
+
 import json
 import os
-import socket
 import urllib.request
-import urllib.error
-import time
-from pathlib import Path
+from typing import Any
 
-from mcp.server.mcpserver import MCPServer
-
-mcp = MCPServer("shamimstack")
-_CAP_CACHE = Path(os.getenv("SHAMIMSTACK_DATA_DIR") or Path.home() / ".shamimstack") / "capability_cache.json"
-_CAP_TTL = 300
-
-
-@mcp.tool()
-def capability_snapshot() -> str:
-    """Return cached local capability health, refreshing it at most every five minutes."""
-    now = time.time()
+try:
+    from mcp.server.mcpserver import MCPServer as _McpClass  # pyright: ignore[reportMissingImports]
+except ImportError:
     try:
-        cached = json.loads(_CAP_CACHE.read_text(encoding="utf-8"))
-        if now - float(cached.get("ts", 0)) < _CAP_TTL:
-            return json.dumps(cached, ensure_ascii=False)
-    except (OSError, ValueError, TypeError):
-        pass
-    data = {"ts": now, "ttl_s": _CAP_TTL, "capabilities": {
-        "jarvis_8771": _tcp("127.0.0.1", 8771),
-        "vulkan_1339": _tcp("127.0.0.1", 1339),
-        "freellm_3001": _tcp("127.0.0.1", 3001),
-        "ollama_11434": _tcp("127.0.0.1", 11434),
-    }}
-    _CAP_CACHE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = _CAP_CACHE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(_CAP_CACHE)
-    return json.dumps(data, ensure_ascii=False)
+        from mcp.server.fastmcp import FastMCP as _McpClass
+    except ImportError:
+        from mcp import FastMCP as _McpClass  # MCP 1.x fallback
+
+mcp = _McpClass("shamimstack-jarvis")
+BASE_URL = os.getenv("JARVIS_API_URL", "http://127.0.0.1:8771").rstrip("/")
 
 
-def _tcp(host: str, port: int, timeout: float = 0.5) -> bool:
-    try:
-        with socket.create_connection((host, port), timeout=timeout):
-            return True
-    except Exception:
-        return False
+def _call_jarvis(path: str, method: str = "GET", payload: dict[str, Any] | None = None, timeout: int = 30) -> dict[str, Any]:
+    headers = {"Accept": "application/json"}
+    tok = os.getenv("SHAMIMSTACK_API_TOKEN", "").strip()
+    if tok:
+        headers["Authorization"] = f"Bearer {tok}"
+    data = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(f"{BASE_URL}{path}", data=data, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
 @mcp.tool()
-def freellmapi_health() -> str:
-    """Return FreeLLMAPI (:3001) status."""
-    return json.dumps({
-        "base_url": "http://127.0.0.1:3001/v1",
-        "port_3001_open": _tcp("127.0.0.1", 3001),
-    }, indent=2)
+def jarvis_health() -> dict[str, Any]:
+    """Return live JARVIS engine health and Tailscale S22 bridge readiness."""
+    return _call_jarvis("/health")
 
 
 @mcp.tool()
-def heretic_lab_status() -> str:
-    """Inspect HereticLab directory, Python .venv, and local GGUF models."""
-    lab = Path.home() / "HereticLab"
-    ggufs = sorted([p.name for p in (lab / "gguf").glob("*.gguf")]) if (lab / "gguf").exists() else []
-    return json.dumps({
-        "lab_dir": str(lab),
-        "venv_python_exists": (lab / ".venv" / "Scripts" / "python.exe").exists(),
-        "gguf_files": ggufs,
-        "ollama_11434_open": _tcp("127.0.0.1", 11434),
-        "vulkan_1339_open": _tcp("127.0.0.1", 1339),
-    }, indent=2)
+def jarvis_c_drive_guard(enforce: bool = False) -> dict[str, Any]:
+    """Inspect C:/D:/E: free space and Zero-C: violations; set enforce=True to clean safe bloat."""
+    return _call_jarvis("/c-guard", method="POST" if enforce else "GET", payload={} if enforce else None)
 
 
 @mcp.tool()
-def jarvis_telemetry() -> str:
-    """Fetch live telemetry snapshot from Jarvis ML Daemon (127.0.0.1:8771)."""
-    try:
-        with urllib.request.urlopen("http://127.0.0.1:8771/telemetry", timeout=2) as r:
-            return r.read().decode("utf-8")
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
+def jarvis_avd_control(action: str = "status", sideload_konnected: bool = False) -> dict[str, Any]:
+    """Control Pixel_8_Pro AVD (status, start, stop, restart, sideload, snapshot)."""
+    if action.lower() == "status":
+        return _call_jarvis("/avd", method="GET")
+    return _call_jarvis("/avd", method="POST", payload={"action": action, "sideload_konnected": sideload_konnected})
 
 
 @mcp.tool()
-def jarvis_delegate(task: str, context: str = "", token_budget: int = 16384, idempotency_key: str = "") -> str:
-    """Delegate analysis to local models. Tasks allow 4000 characters. Long context retains both ends."""
-    payload = json.dumps({"task": task, "context": context, "token_budget": token_budget, "idempotency_key": idempotency_key}, ensure_ascii=False).encode()
-    req = urllib.request.Request("http://127.0.0.1:8771/delegate", data=payload,
-                                 headers={"Content-Type": "application/json"})
-    try:
-        response = urllib.request.urlopen(req, timeout=90)
-    except urllib.error.HTTPError as exc:
-        response = exc
-    with response:
-        return response.read().decode("utf-8")
+def jarvis_list_tools() -> dict[str, Any]:
+    """List all registered JARVIS skills, MCP status, and Tailscale IP."""
+    return _call_jarvis("/tools", method="GET")
+
+
+@mcp.tool()
+def jarvis_run_tool(tool_name: str) -> dict[str, Any]:
+    """Execute a registered JARVIS skill tool by name (e.g. adb_fleet_devices, git_status, mcp_check)."""
+    return _call_jarvis("/tools/run", method="POST", payload={"tool": tool_name}, timeout=60)
+
+
+@mcp.tool()
+def jarvis_ask(prompt: str) -> dict[str, Any]:
+    """Send a Chief of Staff prompt to JARVIS on :8771."""
+    return _call_jarvis("/ask", method="POST", payload={"prompt": prompt}, timeout=90)
 
 
 if __name__ == "__main__":
-    mcp.run(transport="stdio")
+    mcp.run()

@@ -367,8 +367,8 @@ class TelemetryEngine:
         ml_status = "CALIBRATING"
         if HAS_SKLEARN and len(self.window) >= 30:
             if self.model is None or self.samples_since_fit >= 20:
-                model = IsolationForest(n_estimators=60, contamination=0.06, random_state=42)
-                model.fit(np.asarray(self.window, dtype=float))
+                model = IsolationForest(n_estimators=60, contamination=0.06, random_state=42)  # pyright: ignore[reportPossiblyUnboundVariable, reportArgumentType]
+                model.fit(np.asarray(self.window, dtype=float))  # pyright: ignore[reportPossiblyUnboundVariable]
                 self.model = model
                 self.samples_since_fit = 0
                 self._save_ml_state()
@@ -887,7 +887,7 @@ def _jg_is_open(name):
 
 def _jg_trip_circuit(name, cooldown_sec=45, reason=""):
     st = _jg_load_circuits()
-    entry = st.get(name) or {"fails": 0}
+    entry: dict = st.get(name) or {"fails": 0}
     entry["fails"] = int(entry.get("fails", 0)) + 1
     entry["last_reason"] = str(reason)[:200]
     entry["open_until"] = _jg_time.time() + float(cooldown_sec) if entry["fails"] >= 3 else 0
@@ -903,6 +903,9 @@ def _jg_reset_circuit(name):
 def _jg_audit_event(payload):
     try:
         p = _jg_os.path.join(_jg_home_stack_dir(), "jarvis_router_audit.jsonl")
+    except Exception:
+        return
+    try:
         import sqlite3
         from contextlib import closing
         with closing(sqlite3.connect(p + ".sqlite3")) as db, db:
@@ -1391,6 +1394,513 @@ def operator_status(command):
             raise ValueError("installed APK digest mismatch")
         rows.append(f"{serial} installed SHA-256 verified")
     return "\n".join(rows)
+
+
+
+# === JARVIS_AVD_AND_CGUARD_ROUTES ===
+import json as _ext_json
+import os as _ext_os
+import subprocess as _ext_sub
+import pathlib as _ext_pathlib
+from urllib.parse import urlsplit as _ext_urlsplit
+
+_EXT_AVD_SCRIPT   = r"E:\Tools\Invoke-Pixel8Pro.ps1"
+_EXT_CG_SCRIPT    = r"E:\Tools\Watch-CDriveGuard.ps1"
+_EXT_CG_STATE     = _ext_pathlib.Path(r"E:\Telemetry\JarvisLogs\c_drive_guard_state.json")
+_EXT_AVD_ALLOWED  = {"status", "start", "stop", "restart", "snapshot", "sideload"}
+
+def _ext_auth_ok(headers) -> bool:
+    tok = _ext_os.getenv("SHAMIMSTACK_API_TOKEN", "").strip()
+    if not tok:
+        return True
+    try:
+        return bool(authorized(headers))
+    except Exception:
+        return False
+
+def _ext_send_json(handler, code: int, payload: dict) -> None:
+    raw = _ext_json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    handler.send_response(code)
+    handler.send_header("Content-Type", "application/json; charset=utf-8")
+    handler.send_header("Content-Length", str(len(raw)))
+    handler.end_headers()
+    handler.wfile.write(raw)
+
+def _ext_run_avd(action: str = "status", opts: dict | None = None) -> dict:
+    opts = opts or {}
+    act = (action or "status").strip().lower()
+    if act not in _EXT_AVD_ALLOWED:
+        return {"ok": False, "error": f"Invalid action '{act}'. Allowed: {sorted(_EXT_AVD_ALLOWED)}"}
+    act_cap = act.capitalize()
+    cmd = ["pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _EXT_AVD_SCRIPT, "-Action", act_cap, "-Json"]
+    if opts.get("cold_boot"): cmd.append("-ColdBoot")
+    if opts.get("headless"): cmd.append("-Headless")
+    if opts.get("sideload_konnected"): cmd.append("-AutoSideloadKonnected")
+    if opts.get("snapshot_name"): cmd.extend(["-SnapshotName", str(opts["snapshot_name"])])
+    if opts.get("memory_mb"): cmd.extend(["-MemoryMB", str(int(opts["memory_mb"]))])
+
+    run_async = bool(opts.get("async", act in {"start", "restart", "sideload"}))
+    if run_async:
+        p = _ext_sub.Popen(cmd, stdout=_ext_sub.DEVNULL, stderr=_ext_sub.DEVNULL)
+        return {"ok": True, "queued": True, "action": act_cap, "pid": p.pid}
+    try:
+        r = _ext_sub.run(cmd, capture_output=True, text=True, timeout=135)
+        out = (r.stdout or "").strip()
+        try:
+            data = _ext_json.loads(out) if out else {}
+        except Exception:
+            data = {"raw": out}
+        return {"ok": r.returncode == 0, "action": act_cap, "data": data, "stderr": (r.stderr or "").strip()}
+    except Exception as ex:
+        return {"ok": False, "action": act_cap, "error": str(ex)}
+
+def _ext_run_c_guard(enforce: bool = False) -> dict:
+    if not enforce and _EXT_CG_STATE.exists():
+        try:
+            return {"ok": True, "cached": True, "data": _ext_json.loads(_EXT_CG_STATE.read_text(encoding="utf-8"))}
+        except Exception:
+            pass
+    cmd = ["pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _EXT_CG_SCRIPT, "-Json"]
+    if enforce:
+        cmd.append("-Enforce")
+    try:
+        r = _ext_sub.run(cmd, capture_output=True, text=True, timeout=60)
+        out = (r.stdout or "").strip()
+        data = _ext_json.loads(out) if out else {}
+        return {"ok": r.returncode == 0, "enforced": enforce, "data": data}
+    except Exception as ex:
+        return {"ok": False, "error": str(ex)}
+
+if "Handler" in globals() and not getattr(Handler, "_jarvis_avd_cguard_wired", False):
+    setattr(Handler, "_jarvis_avd_cguard_wired", True)
+    _ext_orig_do_GET = Handler.do_GET
+    _ext_orig_do_POST = Handler.do_POST
+
+    def _ext_do_GET(self):
+        p = _ext_urlsplit(self.path).path.rstrip("/")
+        if p == "/avd":
+            _ext_send_json(self, 200, _ext_run_avd("status", {"async": False}))
+            return
+        if p == "/c-guard":
+            _ext_send_json(self, 200, _ext_run_c_guard(enforce=False))
+            return
+        return _ext_orig_do_GET(self)
+
+    def _ext_do_POST(self):
+        p = _ext_urlsplit(self.path).path.rstrip("/")
+        if p in ("/avd", "/c-guard"):
+            if not _ext_auth_ok(self.headers):
+                _ext_send_json(self, 403, {"ok": False, "error": "control token required"})
+                return
+            ln = int(self.headers.get("Content-Length", "0") or 0)
+            raw = self.rfile.read(ln).decode("utf-8", errors="replace") if ln > 0 else "{}"
+            try:
+                body = _ext_json.loads(raw) if raw.strip() else {}
+            except Exception:
+                body = {}
+            if p == "/avd":
+                _ext_send_json(self, 200, _ext_run_avd(body.get("action", "status"), body))
+                return
+            _ext_send_json(self, 200, _ext_run_c_guard(enforce=True))
+            return
+        return _ext_orig_do_POST(self)
+
+    Handler.do_GET = _ext_do_GET
+    Handler.do_POST = _ext_do_POST
+# === END_JARVIS_AVD_AND_CGUARD_ROUTES ===
+
+
+
+
+# === JARVIS_SKILLS_AND_TAILSCALE_BRIDGE ===
+import json as _sk_json
+import os as _sk_os
+import subprocess as _sk_sub
+import threading as _sk_thr
+import pathlib as _sk_path
+from urllib.parse import urlsplit as _sk_urlsplit
+
+_SK_TOOLS = {
+    "c_drive_guard": {
+        "tier": 0,
+        "desc": "Read C:/D:/E: free space, env drift, and C: build violations",
+        "cmd": ["pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", r"E:\Tools\Watch-CDriveGuard.ps1", "-Json"],
+    },
+    "c_drive_enforce": {
+        "tier": 1,
+        "desc": "Enforce Zero-C: env vars and purge safe temp/Snipping Tool bloat",
+        "cmd": ["pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", r"E:\Tools\Watch-CDriveGuard.ps1", "-Enforce", "-Json"],
+    },
+    "avd_status": {
+        "tier": 0,
+        "desc": "Check Pixel_8_Pro emulator state and latest Konnected APK",
+        "cmd": ["pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", r"E:\Tools\Invoke-Pixel8Pro.ps1", "-Action", "Status", "-Json"],
+    },
+    "avd_start_konnected": {
+        "tier": 1,
+        "desc": "Boot Pixel_8_Pro detached, wire adb reverse :8771, sideload & launch Konnected",
+        "cmd": ["pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", r"E:\Tools\Invoke-Pixel8Pro.ps1", "-Action", "Start", "-AutoSideloadKonnected", "-Json"],
+        "async": True,
+    },
+    "adb_fleet_devices": {
+        "tier": 0,
+        "desc": "List connected Tailscale/USB ADB devices (A56, S22 Ultra, Pixel_8_Pro)",
+        "cmd": ["adb", "devices", "-l"],
+    },
+    "mcp_check": {
+        "tier": 0,
+        "desc": "Compile-check MCP 2.x shamimstack_mcp.py and list local skills",
+        "cmd": ["pwsh", "-NoProfile", "-Command", r"$p='E:\Workspaces\ShamimStack\.venv\Scripts\python.exe'; if(!(Test-Path $p)){$p='python'}; & $p -m py_compile 'E:\Workspaces\ShamimStack\mcp\shamimstack_mcp.py'; if($LASTEXITCODE -eq 0){'MCP_2X_OK'}else{'MCP_ERR'}"],
+    },
+    "git_status": {
+        "tier": 0,
+        "desc": "Read ShamimStack and ReMoni git branch & dirty file count",
+        "cmd": ["pwsh", "-NoProfile", "-Command", r"@('E:\Workspaces\ShamimStack','E:\Workspaces\ReMoni') | ForEach-Object { if(Test-Path $_){ [pscustomobject]@{repo=(Split-Path $_ -Leaf); branch=(git -C $_ branch --show-current 2>$null); dirty=@(git -C $_ status --short 2>$null).Count} } } | ConvertTo-Json -Compress"],
+    },
+}
+
+def _sk_tailscale_ip() -> str:
+    try:
+        r = _sk_sub.run(["tailscale", "ip", "-4"], capture_output=True, text=True, timeout=4)
+        for line in (r.stdout or "").splitlines():
+            s = line.strip()
+            if s.startswith("100."):
+                return s
+    except Exception:
+        pass
+    return ""
+
+def _sk_is_loopback(handler) -> bool:
+    try:
+        ip = str(handler.client_address[0])
+        return ip in ("127.0.0.1", "::1")
+    except Exception:
+        return False
+
+def _sk_auth_remote(handler) -> bool:
+    if _sk_is_loopback(handler):
+        return True
+    tok = _sk_os.getenv("SHAMIMSTACK_API_TOKEN", "").strip()
+    if not tok:
+        return False
+    auth = (handler.headers.get("Authorization") or "").strip()
+    x_tok = (handler.headers.get("X-Jarvis-Token") or "").strip()
+    if auth == f"Bearer {tok}" or x_tok == tok:
+        return True
+    try:
+        return bool(authorized(handler.headers))
+    except Exception:
+        return False
+
+def _sk_send_json(handler, code: int, payload: dict) -> None:
+    raw = _sk_json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    handler.send_response(code)
+    handler.send_header("Content-Type", "application/json; charset=utf-8")
+    handler.send_header("Access-Control-Allow-Origin", "*")
+    handler.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Jarvis-Token")
+    handler.send_header("Content-Length", str(len(raw)))
+    handler.end_headers()
+    handler.wfile.write(raw)
+
+def _sk_list_tools() -> dict:
+    skills_dir = _sk_path.Path.home() / ".agents" / "skills"
+    installed_skills = [p.name for p in skills_dir.iterdir() if p.is_dir()] if skills_dir.exists() else []
+    mcp_path = _sk_path.Path(r"E:\Workspaces\ShamimStack\mcp\shamimstack_mcp.py")
+    return {
+        "ok": True,
+        "tailscale_ip": _sk_tailscale_ip(),
+        "mcp_server_present": mcp_path.exists(),
+        "installed_skills": installed_skills,
+        "tools": {k: {"tier": v["tier"], "desc": v["desc"], "async": bool(v.get("async", False))} for k, v in _SK_TOOLS.items()},
+    }
+
+def _sk_run_tool(name: str) -> dict:
+    spec = _SK_TOOLS.get((name or "").strip())
+    if not spec:
+        return {"ok": False, "error": f"Unknown tool '{name}'. Available: {sorted(_SK_TOOLS)}"}
+    if spec.get("async"):
+        p = _sk_sub.Popen(spec["cmd"], stdout=_sk_sub.DEVNULL, stderr=_sk_sub.DEVNULL)
+        return {"ok": True, "queued": True, "tool": name, "pid": p.pid}
+    try:
+        r = _sk_sub.run(spec["cmd"], capture_output=True, text=True, timeout=60)
+        out = (r.stdout or "").strip()
+        try:
+            parsed = _sk_json.loads(out) if out and out[0] in "{[" else out
+        except Exception:
+            parsed = out
+        return {"ok": r.returncode == 0, "tool": name, "tier": spec["tier"], "result": parsed, "stderr": (r.stderr or "").strip()}
+    except Exception as ex:
+        return {"ok": False, "tool": name, "error": str(ex)}
+
+if "Handler" in globals() and not getattr(Handler, "_jarvis_skills_ts_wired", False):
+    setattr(Handler, "_jarvis_skills_ts_wired", True)
+    _sk_orig_GET = Handler.do_GET
+    _sk_orig_POST = Handler.do_POST
+
+    def _sk_do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Jarvis-Token")
+        self.end_headers()
+
+    def _sk_do_GET(self):
+        p = _sk_urlsplit(self.path).path.rstrip("/")
+        if p != "/health" and not _sk_auth_remote(self):
+            _sk_send_json(self, 401, {"ok": False, "error": "Bearer token required for remote Tailscale access"})
+            return
+        if p == "/tools":
+            _sk_send_json(self, 200, _sk_list_tools())
+            return
+        return _sk_orig_GET(self)
+
+    def _sk_do_POST(self):
+        p = _sk_urlsplit(self.path).path.rstrip("/")
+        if not _sk_auth_remote(self):
+            _sk_send_json(self, 401, {"ok": False, "error": "Bearer token required for remote Tailscale access"})
+            return
+        if p == "/tools/run":
+            ln = int(self.headers.get("Content-Length", "0") or 0)
+            raw = self.rfile.read(ln).decode("utf-8", errors="replace") if ln > 0 else "{}"
+            try:
+                body = _sk_json.loads(raw) if raw.strip() else {}
+            except Exception:
+                body = {}
+            _sk_send_json(self, 200, _sk_run_tool(body.get("tool", "")))
+            return
+        return _sk_orig_POST(self)
+
+    setattr(Handler, "do_OPTIONS", _sk_do_OPTIONS)
+    Handler.do_GET = _sk_do_GET
+    Handler.do_POST = _sk_do_POST
+
+def _sk_start_tailscale_listener():
+    ts_ip = _sk_tailscale_ip()
+    if not ts_ip or "ThreadingHTTPServer" not in globals() or "Handler" not in globals():
+        return
+    def _serve():
+        try:
+            srv = ThreadingHTTPServer((ts_ip, 8771), Handler)
+            srv.serve_forever()
+        except Exception:
+            pass
+    _sk_thr.Thread(target=_serve, name="jarvis-tailscale-8771", daemon=True).start()
+
+if _sk_os.getenv("JARVIS_ENABLE_TS_BIND", "") == "1":
+    _sk_start_tailscale_listener()
+# === END_JARVIS_SKILLS_AND_TAILSCALE_BRIDGE ===
+
+
+
+
+
+
+
+
+# === JARVIS_ASK_SYNC_REPLY_BEGIN ===
+import json as _ask_json
+import os as _ask_os
+import threading as _ask_thr
+import time as _ask_time
+import urllib.request as _ask_urlreq
+import uuid as _ask_uuid
+from pathlib import Path as _ask_Path
+from urllib.parse import parse_qs as _ask_parse_qs, urlsplit as _ask_urlsplit
+
+_ASK_JOBS = {}
+_ASK_LOCK = _ask_thr.Lock()
+
+_BAD_REPLIES = (
+    "received ",
+    "local analysis unavailable",
+    "budget exhausted",
+    "task exceeds budget",
+    "exceeds budget",
+    "no model backend answered",
+    "no backend returned a real reply",
+)
+
+def _ask_is_stub_reply(txt: str) -> bool:
+    s = (txt or "").strip().lower()
+    return (not s) or any(s.startswith(p) or p in s for p in _BAD_REPLIES)
+
+def _ask_magnitude_auth_and_model() -> tuple[dict, str]:
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    cfg_path = _ask_Path.home() / ".magnitude" / "config.json"
+    if cfg_path.is_file():
+        try:
+            cfg = _ask_json.loads(cfg_path.read_text(encoding="utf-8", errors="replace"))
+            key = str(((cfg.get("network") or {}).get("apiKey")) or "").strip()
+            if key:
+                headers["Authorization"] = f"Bearer {key}"
+        except Exception:
+            pass
+    model_id = ""
+    try:
+        req = _ask_urlreq.Request("http://127.0.0.1:10100/inference/v1/models", headers=headers, method="GET")
+        with _ask_urlreq.urlopen(req, timeout=5) as resp:
+            data = _ask_json.loads(resp.read().decode("utf-8", errors="replace"))
+        ids = [m.get("id") for m in (data.get("data") or []) if isinstance(m, dict) and m.get("id")]
+        if ids:
+            model_id = str(ids[0])
+    except Exception:
+        pass
+    return headers, model_id
+
+def _ask_chat_openai_compat(base_url: str, prompt: str, headers: dict, model: str = "", max_tokens: int = 256, timeout: float = 90.0) -> str:
+    base = base_url.rstrip("/")
+    payload = {
+        "model": model or "default",
+        "messages": [
+            {"role": "system", "content": "You are JARVIS on ThinkPad P16s. Answer concisely and directly."},
+            {"role": "user", "content": prompt},
+        ],
+        "max_tokens": max_tokens,
+        "temperature": 0.0,
+        "stream": False,
+    }
+    req = _ask_urlreq.Request(
+        f"{base}/chat/completions",
+        data=_ask_json.dumps(payload).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    with _ask_urlreq.urlopen(req, timeout=timeout) as resp:
+        data = _ask_json.loads(resp.read().decode("utf-8", errors="replace"))
+    choices = data.get("choices") or []
+    if choices:
+        msg = choices[0].get("message") or {}
+        txt = str(msg.get("content") or choices[0].get("text") or "").strip()
+        if not _ask_is_stub_reply(txt):
+            return txt
+        raise RuntimeError(f"Refusal/budget reply from {base}: {txt[:120]}")
+    raise RuntimeError(f"Empty response from {base}")
+
+def _ask_resolve_reply(prompt: str) -> str:
+    errors = []
+
+    # 1. Primary local GPU engine: Magnitude (:10100) with conservative token budget
+    mag_hdr, mag_model = _ask_magnitude_auth_and_model()
+    try:
+        return _ask_chat_openai_compat(
+            "http://127.0.0.1:10100/inference/v1",
+            prompt,
+            headers=mag_hdr,
+            model=mag_model or "default",
+            max_tokens=256,
+            timeout=90.0,
+        )
+    except Exception as exc:
+        errors.append(f"magnitude_10100: {exc}")
+
+    # 2. FreeLLMAPI (:3001) gateway fallback
+    free_key = (_ask_os.getenv("FREELLMAPI_API_KEY") or _ask_os.getenv("FREELLMAPI_KEY") or "").strip()
+    free_hdr = {"Content-Type": "application/json", "Accept": "application/json"}
+    if free_key:
+        free_hdr["Authorization"] = f"Bearer {free_key}"
+    try:
+        return _ask_chat_openai_compat(
+            "http://127.0.0.1:3001/v1",
+            prompt,
+            headers=free_hdr,
+            model="auto",
+            max_tokens=512,
+            timeout=60.0,
+        )
+    except Exception as exc:
+        errors.append(f"freellmapi_3001: {exc}")
+
+    # 3. Existing engine/router callables only if non-stub
+    for name in ("ask_jarvis_gold", "ask_jarvis_hybrid_router"):
+        fn = globals().get(name)
+        if callable(fn):
+            try:
+                res = fn(prompt)
+                txt = str(res.get("reply") if isinstance(res, dict) else (res or "")).strip()
+                if not _ask_is_stub_reply(txt):
+                    return txt
+            except Exception as exc:
+                errors.append(f"{name}: {exc}")
+
+    return "[JARVIS] All backends rejected or timed out: " + " | ".join(errors)
+
+def _ask_run_job(job_id: str, prompt: str):
+    try:
+        reply = _ask_resolve_reply(prompt)
+        status, err = "done", ""
+    except Exception as exc:
+        reply, status, err = "", "error", str(exc)
+    with _ASK_LOCK:
+        _ASK_JOBS[job_id] = {"job_id": job_id, "status": status, "reply": reply, "error": err, "updated_at": _ask_time.time()}
+
+def ask_jarvis_sync(prompt: str) -> dict:
+    p = (prompt or "").strip()
+    if not p:
+        return {"ok": False, "status": "error", "reply": "", "error": "Empty prompt"}
+    job_id = _ask_uuid.uuid4().hex[:12]
+    with _ASK_LOCK:
+        _ASK_JOBS[job_id] = {"job_id": job_id, "status": "running", "reply": "", "error": "", "updated_at": _ask_time.time()}
+    reply = _ask_resolve_reply(p)
+    with _ASK_LOCK:
+        _ASK_JOBS[job_id] = {"job_id": job_id, "status": "done", "reply": reply, "error": "", "updated_at": _ask_time.time()}
+    return {"ok": True, "job_id": job_id, "status": "done", "reply": reply}
+
+if "Handler" in globals() and not getattr(Handler, "_jarvis_ask_sync_wired", False):
+    setattr(Handler, "_jarvis_ask_sync_wired", True)
+    _ask_orig_GET = Handler.do_GET
+    _ask_orig_POST = Handler.do_POST
+
+    def _ask_send(handler, code: int, payload: dict):
+        raw = _ask_json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        handler.send_response(code)
+        handler.send_header("Content-Type", "application/json; charset=utf-8")
+        handler.send_header("Access-Control-Allow-Origin", "*")
+        handler.send_header("Content-Length", str(len(raw)))
+        handler.end_headers()
+        handler.wfile.write(raw)
+
+    def _ask_do_GET(self):
+        parsed = _ask_urlsplit(self.path)
+        if parsed.path.rstrip("/") == "/ask/status":
+            jid = (_ask_parse_qs(parsed.query).get("job_id") or [""])[0]
+            with _ASK_LOCK:
+                job = _ASK_JOBS.get(jid)
+            if not job:
+                _ask_send(self, 404, {"ok": False, "error": "Unknown job_id"})
+                return
+            _ask_send(self, 200, {"ok": True, **job})
+            return
+        return _ask_orig_GET(self)
+
+    def _ask_do_POST(self):
+        p = _ask_urlsplit(self.path).path.rstrip("/")
+        if p == "/ask":
+            ln = int(self.headers.get("Content-Length", "0") or 0)
+            raw = self.rfile.read(ln).decode("utf-8", errors="replace") if ln > 0 else "{}"
+            try:
+                body = _ask_json.loads(raw) if raw.strip() else {}
+            except Exception:
+                body = {}
+            prompt = str(body.get("prompt") or body.get("message") or "").strip()
+            async_mode = bool(body.get("async", False))
+            if not prompt:
+                _ask_send(self, 400, {"ok": False, "reply": "", "error": "Missing prompt"})
+                return
+            if async_mode:
+                jid = _ask_uuid.uuid4().hex[:12]
+                with _ASK_LOCK:
+                    _ASK_JOBS[jid] = {"job_id": jid, "status": "running", "reply": "", "error": "", "updated_at": _ask_time.time()}
+                _ask_thr.Thread(target=_ask_run_job, args=(jid, prompt), daemon=True).start()
+                _ask_send(self, 202, {"ok": True, "job_id": jid, "status": "running"})
+                return
+            _ask_send(self, 200, ask_jarvis_sync(prompt))
+            return
+        return _ask_orig_POST(self)
+
+    Handler.do_GET = _ask_do_GET
+    Handler.do_POST = _ask_do_POST
+# === JARVIS_ASK_SYNC_REPLY_END ===
+
 
 if __name__ == "__main__":
     class HudServer(ThreadingHTTPServer):

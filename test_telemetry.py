@@ -47,7 +47,7 @@ class TelemetryTests(unittest.TestCase):
         cls.addClassCleanup(cls.server.shutdown)
 
     def request(self, path, body=None, **headers):
-        conn = http.client.HTTPConnection(*self.server.server_address, timeout=5)
+        conn = http.client.HTTPConnection(str(self.server.server_address[0]), int(self.server.server_address[1]), timeout=5)
         try:
             conn.request("GET" if body is None else "POST", path, body, headers)
             response = conn.getresponse()
@@ -71,6 +71,7 @@ class TelemetryTests(unittest.TestCase):
             self.assertEqual(status, 202)
             self.assertEqual(accepted["status"], "queued")
             deadline = time.monotonic() + 3
+            result = {}
             while time.monotonic() < deadline:
                 status, result = self.request("/ask-status/" + accepted["job_id"])
                 if result.get("status") == "complete":
@@ -161,7 +162,7 @@ class TelemetryTests(unittest.TestCase):
         engine = hud.TelemetryEngine()
         engine.window.clear()
         row = [1, 2, 3, 4, 5]
-        engine.window.extend([row] * engine.window.maxlen)
+        engine.window.extend([row] * (engine.window.maxlen or 0))
         with patch.object(engine, "_save_ml_state"):
             engine._score_sample(row)
             self.assertIsInstance(engine.model, hud.IsolationForest)
@@ -225,7 +226,7 @@ class TelemetryTests(unittest.TestCase):
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
             def post(body, headers):
-                with closing(http.client.HTTPConnection(*server.server_address, timeout=5)) as conn:
+                with closing(http.client.HTTPConnection(str(server.server_address[0]), int(server.server_address[1]), timeout=5)) as conn:
                     conn.request("POST", "/v1/relay", body.encode("utf-8") if isinstance(body, str) else body, headers)
                     response = conn.getresponse()
                     response.read()

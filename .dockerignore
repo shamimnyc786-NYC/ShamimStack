@@ -5,6 +5,7 @@
 !local_delegate.py
 !stack_runtime.py
 !chatgpt_relay.py
+!session_continuity.py
 !config/
 !config/providers.toml
 !jarvis_v2/

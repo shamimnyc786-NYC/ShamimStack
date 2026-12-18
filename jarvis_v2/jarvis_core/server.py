@@ -29,7 +29,7 @@ class AskRequest(BaseModel):
     mode: str | None = None
 
 def _append_history(role: str, text: str, meta: dict | None = None) -> None:
-    entry = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "role": role, "text": text}
+    entry: dict = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "role": role, "text": text}
     if meta:
         entry["meta"] = meta
     with config.HISTORY_FILE.open("a", encoding="utf-8") as fh:

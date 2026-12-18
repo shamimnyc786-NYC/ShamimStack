@@ -12,13 +12,15 @@ RUN --mount=type=cache,target=/root/.cache/pip \
         /opt/venv/lib/python3.12/site-packages/pip \
         /opt/venv/lib/python3.12/site-packages/pip-*.dist-info \
         /opt/venv/lib/python3.12/site-packages/setuptools \
-        /opt/venv/lib/python3.12/site-packages/setuptools-*.dist-info
+        /opt/venv/lib/python3.12/site-packages/setuptools-*.dist-info \
+    && rm -f /opt/venv/bin/pip /opt/venv/bin/pip3 /opt/venv/bin/pip3.12
 
 FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONFAULTHANDLER=1 \
+    PYTHONNOUSERSITE=1 \
     HOME=/home/app \
     SHAMIMSTACK_DATA_DIR=/data
 WORKDIR /app
@@ -37,7 +39,7 @@ RUN groupadd --system app \
         /usr/local/lib/python3.12/ensurepip/_bundled \
     && chown app:app /home/app /data
 COPY --link --from=builder /opt/venv /opt/venv
-COPY --chown=app:app hud_engine.py local_delegate.py stack_runtime.py chatgpt_relay.py ./
+COPY --chown=app:app hud_engine.py local_delegate.py stack_runtime.py chatgpt_relay.py session_continuity.py ./
 COPY --chown=app:app config/providers.toml ./config/providers.toml
 COPY --chown=app:app jarvis_v2/jarvis_core/ ./jarvis_v2/jarvis_core/
 USER app

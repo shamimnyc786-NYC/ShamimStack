@@ -34,7 +34,7 @@ def load_routing(path=None):
     """FreeLLMAPI routing from config/providers.toml; built-in defaults if the file is missing or invalid."""
     path = Path(path) if path else ROUTING_FILE
     out = dict(_ROUTING_DEFAULTS)
-    if not path.is_file():
+    if tomllib is None or not path.is_file():
         return out
     try:
         with open(path, "rb") as fh:
