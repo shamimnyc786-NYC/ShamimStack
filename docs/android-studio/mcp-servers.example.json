@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "shamimstack": {
+      "command": "<PATH_TO_PYTHON_WITH_MCP_AND_HTTPX>",
+      "args": ["<PATH_TO_THIS_REPO>/mcp/shamimstack_mcp.py"],
+      "env": {
+        "OLLAMA_URL": "http://127.0.0.1:11434",
+        "FREELLMAPI_BASE_URL": "http://127.0.0.1:3001/v1",
+        "SHAMIMSTACK_ANDROID_PROJECT_DIR": "<PATH_TO_YOUR_ANDROID_PROJECT>",
+        "SHAMIMSTACK_LAB_DIR": "<PATH_TO_YOUR_HERETIC_LAB>",
+        "SHAMIMSTACK_BACKUPS_DIR": "<PATH_TO_YOUR_BACKUPS_FOLDER>",
+        "SHAMIMSTACK_RCLONE_REMOTE": "<RCLONE_REMOTE_NAME>:<FOLDER>"
+      }
+    }
+  }
+}

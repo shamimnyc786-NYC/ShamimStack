@@ -1,0 +1,9 @@
+{
+  "agent_servers": {
+    "Claude Code": {
+      "command": "npx",
+      "args": ["-y", "@agentclientprotocol/claude-agent-acp"],
+      "env": {}
+    }
+  }
+}
