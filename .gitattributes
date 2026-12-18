@@ -1,2 +1,3 @@
 * text eol=lf
 *.dll binary -text -diff
+*.mp4 binary -text -diff
