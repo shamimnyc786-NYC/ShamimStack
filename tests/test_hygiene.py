@@ -66,6 +66,11 @@ class ScanTests(unittest.TestCase):
         self.assertIn("disclosure", self.rules("a.md", f"peer {ip}\n"))
         self.assertEqual(self.rules("a.md", "server 100.20.1.2\n"), set())
 
+    def test_json_style_token_value(self):
+        value = "a1b2c3d4" * 4
+        line = '{"host": "x", "tok' + 'en": "' + value + '"}\n'
+        self.assertIn("disclosure", self.rules("state.json", line))
+
     def test_short_or_placeholder_values_are_not_secrets(self):
         self.assertEqual(self.rules("a.py", 'password = "changeme"\n'), set())
         self.assertEqual(self.rules("a.py", "token = os.environ['T']\n"), set())

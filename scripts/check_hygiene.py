@@ -81,7 +81,7 @@ _DISCLOSURE = [
     re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"),
     re.compile(r"\bASIA[0-9A-Z]{16}\b"),
     re.compile(
-        r"(?i)\b(?:password|passwd|secret|api[_-]?key|token)\b\s*[:=]\s*['\"][^'\"\s]{12,}['\"]"
+        r"(?i)(?<![A-Za-z])(?:password|passwd|secret|api[_-]?key|token)\b['\"]?\s*[:=]\s*['\"][^'\"\s]{12,}['\"]"
     ),
     # Windows default hostnames and Tailscale (carrier-grade NAT range) addresses.
     re.compile(r"\b(?:DESKTOP|LAPTOP)-[A-Z0-9]{7}\b"),
