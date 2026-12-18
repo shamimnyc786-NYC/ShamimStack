@@ -104,10 +104,16 @@ function Start-Qwen4Port1339Fallback {
 function Invoke-AdbWatchdogHeal {
     [CmdletBinding()]
     param(
-        [hashtable]$Targets = @{
-            'Galaxy A56'  = '100.80.120.118:5555'
-            'Galaxy S22U' = '100.83.234.40:5555'
-        },
+        # Device endpoints come from user config: SHAMIMSTACK_ADB_TARGETS is a
+        # semicolon list such as "Phone 1=192.0.2.10:5555;Phone 2=192.0.2.11:5555".
+        [hashtable]$Targets = $(
+            $map = @{}
+            foreach ($pair in ($env:SHAMIMSTACK_ADB_TARGETS -split ';')) {
+                $name, $endpoint = $pair -split '=', 2
+                if ($name -and $endpoint) { $map[$name.Trim()] = $endpoint.Trim() }
+            }
+            $map
+        ),
         [string]$LockPath = (Join-Path $PSScriptRoot 'adb_deploy.lock')
     )
 
@@ -134,7 +140,7 @@ function Invoke-AdbWatchdogHeal {
     }
 
     $statusList = @()
-    foreach ($deviceName in @('Galaxy A56', 'Galaxy S22U')) {
+    foreach ($deviceName in ($Targets.Keys | Sort-Object)) {
         $targetEndpoint = $Targets[$deviceName]
         if ($activeSet.ContainsKey($targetEndpoint)) {
             $statusList += "$deviceName ($targetEndpoint): CONNECTED"

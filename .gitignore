@@ -70,3 +70,11 @@ plots/
 
 # Local list of private terms for the hygiene check (one per line)
 /.hygiene-private-terms
+
+# IDE state, benchmark output, and per-user app state
+/.idea/
+/runs/
+/config.json
+/models.user.ini
+/model-context-presets.ini
+/onboarding-v1.completed

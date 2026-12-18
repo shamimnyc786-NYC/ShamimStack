@@ -59,6 +59,13 @@ class ScanTests(unittest.TestCase):
         for sample in samples:
             self.assertIn("disclosure", self.rules("a.txt", sample + "\n"), sample)
 
+    def test_hostnames_and_tailscale_addresses(self):
+        host = "DESK" + "TOP-" + "AB12CD3"
+        ip = "100." + "83." + "1." + "2"
+        self.assertIn("disclosure", self.rules("a.md", f"host {host}\n"))
+        self.assertIn("disclosure", self.rules("a.md", f"peer {ip}\n"))
+        self.assertEqual(self.rules("a.md", "server 100.20.1.2\n"), set())
+
     def test_short_or_placeholder_values_are_not_secrets(self):
         self.assertEqual(self.rules("a.py", 'password = "changeme"\n'), set())
         self.assertEqual(self.rules("a.py", "token = os.environ['T']\n"), set())

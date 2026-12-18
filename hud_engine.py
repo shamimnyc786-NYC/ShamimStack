@@ -37,10 +37,33 @@ PROTECTED_ENTITIES = {
     "shizuku",
 }
 
-ADB_FLEET = [
-    {"id": "a56", "name": "Galaxy A56", "ip": "100.80.120.118", "port": 5555},
-    {"id": "s22u", "name": "Galaxy S22U", "ip": "100.83.234.40", "port": 5555},
-]
+
+def _load_adb_fleet() -> list[dict]:
+    """ADB devices from SHAMIMSTACK_ADB_FLEET, a JSON list such as
+    [{"id": "phone1", "name": "Phone 1", "ip": "192.0.2.10", "port": 5555}].
+    Unset or invalid means no fleet devices are managed."""
+    raw = os.environ.get("SHAMIMSTACK_ADB_FLEET", "").strip()
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+    fleet = []
+    for item in data if isinstance(data, list) else []:
+        if isinstance(item, dict) and item.get("id") and item.get("ip"):
+            fleet.append(
+                {
+                    "id": str(item["id"]),
+                    "name": str(item.get("name") or item["id"]),
+                    "ip": str(item["ip"]),
+                    "port": int(item.get("port") or 5555),
+                }
+            )
+    return fleet
+
+
+ADB_FLEET = _load_adb_fleet()
 
 CREATE_NO_WINDOW = 0x08000000
 
