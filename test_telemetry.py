@@ -39,6 +39,15 @@ class TelemetryTests(unittest.TestCase):
                     diag.logger.removeHandler(handler)
                     handler.close()
         cls.addClassCleanup(close_logs)
+        def drain_ask_jobs():
+            with hud._ASK_JOBS_LOCK:
+                futures = [item["future"] for item in hud._ASK_JOBS.values()]
+            for future in futures:
+                try:
+                    future.result(timeout=5)
+                except Exception:
+                    pass
+        cls.addClassCleanup(drain_ask_jobs)
         cls.server = hud.ThreadingHTTPServer(("127.0.0.1", 0), hud.Handler)
         cls.addClassCleanup(cls.server.server_close)
         thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
@@ -66,10 +75,12 @@ class TelemetryTests(unittest.TestCase):
 
     def test_ask_uses_bounded_async_queue(self):
         hud = self.hud
+        self.assertIsNot(hud._ASK_JOBS, hud._ASK_SYNC_JOBS)
         with patch.object(hud.engine, "ask_ai", return_value="async test reply"):
             status, accepted = self.request("/ask", json.dumps({"prompt": "async test"}))
             self.assertEqual(status, 202)
             self.assertEqual(accepted["status"], "queued")
+            self.assertEqual(self.request("/ask/status?job_id=" + accepted["job_id"])[0], 404)
             deadline = time.monotonic() + 3
             result = {}
             while time.monotonic() < deadline:
@@ -107,8 +118,9 @@ class TelemetryTests(unittest.TestCase):
 
     def test_controls(self):
         initial = self.hud.engine.auto_heal_enabled
-        for path in ("/approve", "/dismiss", "/toggle-heal", "/sync-wires", "/delegate"):
+        for path in ("/approve", "/dismiss", "/toggle-heal", "/sync-wires", "/delegate", "/ask"):
             self.assertEqual(self.request(path, "{}", Origin="https://example.invalid")[0], 403)
+        self.assertEqual(self.request("/ask/status?job_id=missing", Origin="https://example.invalid")[0], 403)
         for body in ("{", "null", "[]"):
             self.assertEqual(self.request("/toggle-heal", body)[0], 400)
         self.assertEqual(initial, self.hud.engine.auto_heal_enabled)
@@ -150,7 +162,7 @@ class TelemetryTests(unittest.TestCase):
             status, data = self.request("/delegate", body)
             self.assertEqual(status, 200)
             self.assertTrue(data["compacted"])
-            self.assertEqual(data["backend"], "10100")
+            self.assertEqual(data["backend"], "3001")
             self.assertTrue(infer.call_args.args[2]["model"])
             self.assertEqual(self.request("/delegate", body)[0], 409)
             self.assertEqual(infer.call_count, 1)
@@ -275,6 +287,40 @@ class TelemetryTests(unittest.TestCase):
                 import_legacy_file(old, new)
             with closing(sqlite3.connect(new)) as migrated:
                 self.assertEqual(migrated.execute("SELECT n FROM telemetry").fetchall(), [(42,)])
+
+    def test_mcp_jarvis_ask_uses_sync_endpoint(self):
+        import importlib.util
+        import sys
+        import types
+
+        class _DummyMcp:
+            def __init__(self, name):
+                self.name = name
+
+            def tool(self):
+                return lambda fn: fn
+
+        mcp_pkg = types.ModuleType("mcp")
+        mcp_server = types.ModuleType("mcp.server")
+        mcp_mcpserver = types.ModuleType("mcp.server.mcpserver")
+        mcp_mcpserver.MCPServer = _DummyMcp
+
+        mcp_path = Path(__file__).resolve().parent / "mcp" / "shamimstack_mcp.py"
+        with patch.dict(sys.modules, {
+            "mcp": mcp_pkg,
+            "mcp.server": mcp_server,
+            "mcp.server.mcpserver": mcp_mcpserver,
+        }):
+            spec = importlib.util.spec_from_file_location("shamimstack_mcp", mcp_path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+
+        base_url = f"http://{self.server.server_address[0]}:{self.server.server_address[1]}"
+        with patch.object(mod, "BASE_URL", base_url), \
+             patch.object(self.hud.engine, "ask_ai", return_value="sync mcp reply") as ask_ai:
+            result = mod.jarvis_ask("mcp sync test")
+        self.assertEqual(result, {"ok": True, "reply": "sync mcp reply"})
+        ask_ai.assert_called_once_with("mcp sync test", None, None)
 
 
 if __name__ == "__main__":

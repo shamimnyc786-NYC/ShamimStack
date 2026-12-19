@@ -253,6 +253,8 @@ class TelemetryEngine:
         self.last_io = psutil.disk_io_counters()
         self.last_io_ts = time.time()
         self.snapshot: dict = {}
+        self._backup_status = {"last_run": None, "next_run": None, "last_result": None, "status": "UNKNOWN"}
+        self._backup_poll_thread = None
         self._init_db()
         self._load_ml_state()
 
@@ -282,6 +284,42 @@ class TelemetryEngine:
             self.model = None  # Refit from validated samples on the next poll.
         except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
             return
+
+    def _poll_backup_status(self):
+        """Poll Windows Task Scheduler for the 20-min rclone backup task status."""
+        if os.name != "nt":
+            return
+        try:
+            cmd = [
+                "pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                "Get-ScheduledTaskInfo -TaskName 'ShamimStack-Rclone-20Min-Backup' -ErrorAction SilentlyContinue | Select-Object LastRunTime, NextRunTime, LastTaskResult | ConvertTo-Json -Compress"
+            ]
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=5,
+                encoding="utf-8",
+                errors="replace",
+                creationflags=CREATE_NO_WINDOW,
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                import json
+                info = json.loads(result.stdout.strip())
+                if info:
+                    last_run = info.get("LastRunTime")
+                    next_run = info.get("NextRunTime")
+                    last_result = info.get("LastTaskResult")
+                    status = "OK" if last_result == 0 else f"EXIT={last_result}"
+                    with self.lock:
+                        self._backup_status = {
+                            "last_run": last_run,
+                            "next_run": next_run,
+                            "last_result": last_result,
+                            "status": status,
+                        }
+        except Exception:
+            pass
 
     def _save_ml_state(self):
         tmp = None
@@ -417,6 +455,9 @@ class TelemetryEngine:
                 "up": tcp_open(dev["ip"], dev["port"], 0.4),
             }
 
+        # Poll backup status every 60s (non-blocking, separate thread runs _poll_backup_status)
+        # We just read the cached value here.
+
         gpu_est = round(min(100.0, (cpu * 0.45) + (28.0 if (ollama_model not in ("IDLE", "RETIRED", "OFFLINE") and ollama_up) or port_1339 else 4.0)), 1)
         vec = [cpu, ram, gpu_est, io_mbs, float(workers)]
         ml_health, ml_status = self._score_sample(vec)
@@ -448,6 +489,7 @@ class TelemetryEngine:
             self.ml_health = ml_health
             self.ml_status = ml_status
             self.last_sample = time.monotonic()
+            backup_status = dict(self._backup_status)
             self.snapshot = {
                 "ts": datetime.now().strftime("%H:%M:%S"),
                 "cpu": cpu, "ewma_cpu": self.ewma_cpu, "gpu": gpu_est,
@@ -462,6 +504,7 @@ class TelemetryEngine:
                 "fleet": fleet_state, "ml_health": ml_health, "ml_status": ml_status,
                 "ml_samples": len(self.window), "auto_heal": self.auto_heal_enabled,
                 "pending_approval": self.pending_approval,
+                "backup": backup_status,
             }
 
     def sync_wires(self) -> str:
@@ -1707,7 +1750,7 @@ import uuid as _ask_uuid
 from pathlib import Path as _ask_Path
 from urllib.parse import parse_qs as _ask_parse_qs, urlsplit as _ask_urlsplit
 
-_ASK_JOBS = {}
+_ASK_SYNC_JOBS = {}
 _ASK_LOCK = _ask_thr.Lock()
 
 _BAD_REPLIES = (
@@ -1831,7 +1874,7 @@ def _ask_run_job(job_id: str, prompt: str):
     except Exception as exc:
         reply, status, err = "", "error", str(exc)
     with _ASK_LOCK:
-        _ASK_JOBS[job_id] = {"job_id": job_id, "status": status, "reply": reply, "error": err, "updated_at": _ask_time.time()}
+        _ASK_SYNC_JOBS[job_id] = {"job_id": job_id, "status": status, "reply": reply, "error": err, "updated_at": _ask_time.time()}
 
 def ask_jarvis_sync(prompt: str) -> dict:
     p = (prompt or "").strip()
@@ -1839,10 +1882,10 @@ def ask_jarvis_sync(prompt: str) -> dict:
         return {"ok": False, "status": "error", "reply": "", "error": "Empty prompt"}
     job_id = _ask_uuid.uuid4().hex[:12]
     with _ASK_LOCK:
-        _ASK_JOBS[job_id] = {"job_id": job_id, "status": "running", "reply": "", "error": "", "updated_at": _ask_time.time()}
+        _ASK_SYNC_JOBS[job_id] = {"job_id": job_id, "status": "running", "reply": "", "error": "", "updated_at": _ask_time.time()}
     reply = _ask_resolve_reply(p)
     with _ASK_LOCK:
-        _ASK_JOBS[job_id] = {"job_id": job_id, "status": "done", "reply": reply, "error": "", "updated_at": _ask_time.time()}
+        _ASK_SYNC_JOBS[job_id] = {"job_id": job_id, "status": "done", "reply": reply, "error": "", "updated_at": _ask_time.time()}
     return {"ok": True, "job_id": job_id, "status": "done", "reply": reply}
 
 if "Handler" in globals() and not getattr(Handler, "_jarvis_ask_sync_wired", False):
@@ -1854,7 +1897,6 @@ if "Handler" in globals() and not getattr(Handler, "_jarvis_ask_sync_wired", Fal
         raw = _ask_json.dumps(payload, ensure_ascii=False).encode("utf-8")
         handler.send_response(code)
         handler.send_header("Content-Type", "application/json; charset=utf-8")
-        handler.send_header("Access-Control-Allow-Origin", "*")
         handler.send_header("Content-Length", str(len(raw)))
         handler.end_headers()
         handler.wfile.write(raw)
@@ -1862,9 +1904,12 @@ if "Handler" in globals() and not getattr(Handler, "_jarvis_ask_sync_wired", Fal
     def _ask_do_GET(self):
         parsed = _ask_urlsplit(self.path)
         if parsed.path.rstrip("/") == "/ask/status":
+            if not self._trusted_local() and not authorized(self.headers):
+                _ask_send(self, 403, {"ok": False, "error": "authorization required"})
+                return
             jid = (_ask_parse_qs(parsed.query).get("job_id") or [""])[0]
             with _ASK_LOCK:
-                job = _ASK_JOBS.get(jid)
+                job = _ASK_SYNC_JOBS.get(jid)
             if not job:
                 _ask_send(self, 404, {"ok": False, "error": "Unknown job_id"})
                 return
@@ -1873,28 +1918,8 @@ if "Handler" in globals() and not getattr(Handler, "_jarvis_ask_sync_wired", Fal
         return _ask_orig_GET(self)
 
     def _ask_do_POST(self):
-        p = _ask_urlsplit(self.path).path.rstrip("/")
-        if p == "/ask":
-            ln = int(self.headers.get("Content-Length", "0") or 0)
-            raw = self.rfile.read(ln).decode("utf-8", errors="replace") if ln > 0 else "{}"
-            try:
-                body = _ask_json.loads(raw) if raw.strip() else {}
-            except Exception:
-                body = {}
-            prompt = str(body.get("prompt") or body.get("message") or "").strip()
-            async_mode = bool(body.get("async", False))
-            if not prompt:
-                _ask_send(self, 400, {"ok": False, "reply": "", "error": "Missing prompt"})
-                return
-            if async_mode:
-                jid = _ask_uuid.uuid4().hex[:12]
-                with _ASK_LOCK:
-                    _ASK_JOBS[jid] = {"job_id": jid, "status": "running", "reply": "", "error": "", "updated_at": _ask_time.time()}
-                _ask_thr.Thread(target=_ask_run_job, args=(jid, prompt), daemon=True).start()
-                _ask_send(self, 202, {"ok": True, "job_id": jid, "status": "running"})
-                return
-            _ask_send(self, 200, ask_jarvis_sync(prompt))
-            return
+        # Keep /ask on the validated handler: it enforces auth, body limits, and
+        # the bounded executor used by /ask-status/<job_id>.
         return _ask_orig_POST(self)
 
     Handler.do_GET = _ask_do_GET
@@ -1917,6 +1942,17 @@ if __name__ == "__main__":
          "gate4-hud-crash.log", "agent-launch.log"))])
     engine = TelemetryEngine()
     threading.Thread(target=loop_poller, daemon=True).start()
+
+    # Start backup status poller (every 60s)
+    def _backup_poller():
+        while engine.running:
+            try:
+                engine._poll_backup_status()
+            except Exception:
+                pass
+            time.sleep(60)
+    threading.Thread(target=_backup_poller, name="backup-status-poller", daemon=True).start()
+
     import session_continuity
     session_continuity.install(engine, DIAGNOSTICS.error, lambda text: append_jsonl(CHAT_LOG, {
         "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "RESUME", "text": text}))
