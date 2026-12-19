@@ -12,7 +12,7 @@ import math
 import re
 import tempfile
 from local_delegate import provider_config
-from local_delegate import MAGNITUDE_STATUS
+from local_delegate import MAGNITUDE_STATUS, magnitude_status
 from stack_runtime import ROOT, Diagnostics, ObservedHandler, authorized, migrate_native_state
 import shutil
 import socket
@@ -109,7 +109,7 @@ def infrastructure_state() -> dict:
     docker_root = docker_root or "E:/HyperV/VHDs"
     return {"manifest": str(MANIFEST_PATH), "wsl_enabled": manifest.get("wsl_enabled"),
             "drive_free_gb": drives, "dev_vhdx": Path("D:/Dev.vhdx").exists(),
-            "magnitude": dict(MAGNITUDE_STATUS),
+            "magnitude": magnitude_status(),
             "docker": {"root": docker_root,
                        "root_exists": Path(docker_root).exists(), "freellmapi_up": tcp_open(FREE_HOST, 3001)},
             "fleet": {d["id"]: tcp_open(d["ip"], d["port"], 0.4) for d in load_adb_fleet()},
@@ -176,7 +176,7 @@ def live_stack_grounding() -> str:
     ports = {
         3001: tcp_open(FREE_HOST, 3001),
         8771: tcp_open("127.0.0.1", 8771),
-        18789: tcp_open("127.0.0.1", 18789),
+        10100: tcp_open("127.0.0.1", 10100),
         11434: tcp_open("127.0.0.1", 11434) if 11434 in legacy else False,
         1339: tcp_open(LLAMA_HOST, 1339) if 1339 in legacy else False,
     }
@@ -210,9 +210,9 @@ def live_stack_grounding() -> str:
         "lsof, Linux shell commands, or NVIDIA/ROCm tooling. "
         f"Ports: 3001 FreeLLMAPI={'OPEN' if ports[3001] else 'CLOSED'}, "
         f"8771 JARVIS={'OPEN' if ports[8771] else 'CLOSED'}, "
-        f"18789 OpenClaw={'OPEN' if ports.get(18789) else 'CLOSED'}, "
+        f"10100 Magnitude={'ACTIVE' if ports.get(10100) else 'DOWN'}, "
         + "".join(f"legacy {p}={'OPEN' if ports.get(p) else 'CLOSED'}. " for p in sorted(legacy)) +
-        "Sole inference backend is FreeLLMAPI :3001 (config/providers.toml); Magnitude :10100 is retired. "
+        "Primary inference backend is FreeLLMAPI :3001 (config/providers.toml); Magnitude :10100 is the ACTIVE local engine (loopback-only). "
         f"ADB fleet: {'; '.join(adb_states)}. "
         f"ReMoni repo={REMONI_DIR} exists={REMONI_DIR.is_dir()} debug_apk_count={apk_count}. "
         f"Infrastructure manifest and live drift: {json.dumps(infrastructure_state(), ensure_ascii=False)}. "
@@ -253,6 +253,8 @@ class TelemetryEngine:
         self.last_io = psutil.disk_io_counters()
         self.last_io_ts = time.time()
         self.snapshot: dict = {}
+        self._backup_status = {"last_run": None, "next_run": None, "last_result": None, "status": "UNKNOWN"}
+        self._backup_poll_thread = None
         self._init_db()
         self._load_ml_state()
 
@@ -282,6 +284,42 @@ class TelemetryEngine:
             self.model = None  # Refit from validated samples on the next poll.
         except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
             return
+
+    def _poll_backup_status(self):
+        """Poll Windows Task Scheduler for the 20-min rclone backup task status."""
+        if os.name != "nt":
+            return
+        try:
+            cmd = [
+                "pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                "Get-ScheduledTaskInfo -TaskName 'ShamimStack-Rclone-20Min-Backup' -ErrorAction SilentlyContinue | Select-Object LastRunTime, NextRunTime, LastTaskResult | ConvertTo-Json -Compress"
+            ]
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=5,
+                encoding="utf-8",
+                errors="replace",
+                creationflags=CREATE_NO_WINDOW,
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                import json
+                info = json.loads(result.stdout.strip())
+                if info:
+                    last_run = info.get("LastRunTime")
+                    next_run = info.get("NextRunTime")
+                    last_result = info.get("LastTaskResult")
+                    status = "OK" if last_result == 0 else f"EXIT={last_result}"
+                    with self.lock:
+                        self._backup_status = {
+                            "last_run": last_run,
+                            "next_run": next_run,
+                            "last_result": last_result,
+                            "status": status,
+                        }
+        except Exception:
+            pass
 
     def _save_ml_state(self):
         tmp = None
@@ -405,7 +443,7 @@ class TelemetryEngine:
         legacy = _legacy_ports()
         ollama_up, ollama_model, ollama_gpu = self._check_ollama()
         gate_3001 = tcp_open(FREE_HOST, 3001, 0.35)
-        openclaw_18789 = tcp_open("127.0.0.1", 18789, 0.35)
+        magnitude_10100 = tcp_open("127.0.0.1", 10100, 0.35)
         port_1339 = tcp_open(LLAMA_HOST, 1339, 0.35) if 1339 in legacy else False
         apipa = self._check_apipa()
 
@@ -416,6 +454,9 @@ class TelemetryEngine:
                 "target": f"{dev['ip']}:{dev['port']}",
                 "up": tcp_open(dev["ip"], dev["port"], 0.4),
             }
+
+        # Poll backup status every 60s (non-blocking, separate thread runs _poll_backup_status)
+        # We just read the cached value here.
 
         gpu_est = round(min(100.0, (cpu * 0.45) + (28.0 if (ollama_model not in ("IDLE", "RETIRED", "OFFLINE") and ollama_up) or port_1339 else 4.0)), 1)
         vec = [cpu, ram, gpu_est, io_mbs, float(workers)]
@@ -448,6 +489,7 @@ class TelemetryEngine:
             self.ml_health = ml_health
             self.ml_status = ml_status
             self.last_sample = time.monotonic()
+            backup_status = dict(self._backup_status)
             self.snapshot = {
                 "ts": datetime.now().strftime("%H:%M:%S"),
                 "cpu": cpu, "ewma_cpu": self.ewma_cpu, "gpu": gpu_est,
@@ -457,11 +499,12 @@ class TelemetryEngine:
                 **({"ollama_up": ollama_up, "ollama_model": ollama_model, "ollama_gpu": ollama_gpu} if 11434 in legacy else {}),
                 **({"port_1339": port_1339} if 1339 in legacy else {}),
                 "gate_3001": gate_3001,
-                "openclaw_18789": openclaw_18789,
-                "magnitude": dict(MAGNITUDE_STATUS),
+                "magnitude_10100": magnitude_10100,
+                "magnitude": {**MAGNITUDE_STATUS, "reachable": magnitude_10100, "active": magnitude_10100},
                 "fleet": fleet_state, "ml_health": ml_health, "ml_status": ml_status,
                 "ml_samples": len(self.window), "auto_heal": self.auto_heal_enabled,
                 "pending_approval": self.pending_approval,
+                "backup": backup_status,
             }
 
     def sync_wires(self) -> str:
@@ -573,9 +616,10 @@ class TelemetryEngine:
         if "zero-wsl" in prompt.lower() and ("three-drive" in prompt.lower() or "3-drive" in prompt.lower()):
             infra = infrastructure_state()
             reply = ("Zero WSL: C: OS (%.1f GB free), D: user data, AI models and Dev.vhdx (%.1f GB free), "
-                     "E: ReFS workspace, SDK, caches and DockerData (%.1f GB free). Magnitude retired; "
+                     "E: ReFS workspace, SDK, caches and DockerData (%.1f GB free). Magnitude :10100 %s; "
                      "FreeLLMAPI=%s, A56=%s, S22U=%s; local backup folders=%d." %
                      (infra["drive_free_gb"]["C"], infra["drive_free_gb"]["D"], infra["drive_free_gb"]["E"],
+                      "ACTIVE" if infra["magnitude"]["active"] else "DOWN",
                       infra["docker"]["freellmapi_up"],
                       infra["fleet"].get("a56"), infra["fleet"].get("s22u"), len(infra["local_backup_dirs"])))
             append_jsonl(CHAT_LOG, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "JARVIS", "text": reply})
@@ -662,7 +706,7 @@ class Handler(ObservedHandler):
 
     def _trusted_local(self):
         return (self.client_address[0] == "127.0.0.1" and "Origin" not in self.headers
-                and self.headers.get("Host", "").split(":")[0] in ("127.0.0.1", "localhost"))
+                and self.headers.get("Host", "").split(":")[0] in ("127.0.0.1", "localhost", "10.0.2.2"))
     def log_message(self, format, *args):
         return
 
@@ -688,7 +732,7 @@ class Handler(ObservedHandler):
             })
         elif self.path == "/health":
             self._send(200, {"ok": True, "ml_status": engine.ml_status, "ml_samples": len(engine.window), "ml_health": engine.ml_health,
-                             "magnitude": dict(MAGNITUDE_STATUS)})
+                             "magnitude": magnitude_status()})
         elif self.path == "/state":
             with engine.lock:
                 self._send(200, dict(engine.snapshot or {}, infrastructure=infrastructure_state()))
@@ -930,7 +974,7 @@ def _jg_tcp_open(port, timeout=0.6):
 def _jg_live_telemetry_snapshot(cfg):
     legacy = _legacy_ports()
     ports = cfg.get("ports") or ([8771, 3001] + sorted(legacy))
-    ports = [p for p in ports if int(p) not in {10100, 11434, 1339, 8773, 31415, 2375} - legacy]
+    ports = [p for p in ports if int(p) not in {11434, 1339, 8773, 31415, 2375} - legacy]
     port_status = {str(p): _jg_tcp_open(p) for p in ports}
     adb_lines = []
     adb_bin = _jg_shutil.which("adb")
@@ -1707,7 +1751,7 @@ import uuid as _ask_uuid
 from pathlib import Path as _ask_Path
 from urllib.parse import parse_qs as _ask_parse_qs, urlsplit as _ask_urlsplit
 
-_ASK_JOBS = {}
+_ASK_SYNC_JOBS = {}
 _ASK_LOCK = _ask_thr.Lock()
 
 _BAD_REPLIES = (
@@ -1718,6 +1762,11 @@ _BAD_REPLIES = (
     "exceeds budget",
     "no model backend answered",
     "no backend returned a real reply",
+    "cannot directly check",
+    "cannot access live",
+    "from this environment",
+    "sudo ss",
+    "here's how you can do it",
 )
 
 def _ask_is_stub_reply(txt: str) -> bool:
@@ -1738,7 +1787,7 @@ def _ask_magnitude_auth_and_model() -> tuple[dict, str]:
     model_id = ""
     try:
         req = _ask_urlreq.Request("http://127.0.0.1:10100/inference/v1/models", headers=headers, method="GET")
-        with _ask_urlreq.urlopen(req, timeout=5) as resp:
+        with _ask_urlreq.urlopen(req, timeout=2) as resp:
             data = _ask_json.loads(resp.read().decode("utf-8", errors="replace"))
         ids = [m.get("id") for m in (data.get("data") or []) if isinstance(m, dict) and m.get("id")]
         if ids:
@@ -1747,16 +1796,30 @@ def _ask_magnitude_auth_and_model() -> tuple[dict, str]:
         pass
     return headers, model_id
 
-def _ask_chat_openai_compat(base_url: str, prompt: str, headers: dict, model: str = "", max_tokens: int = 256, timeout: float = 90.0) -> str:
+def _ask_build_system_prompt(live_probe: str) -> str:
+    return (
+        "You are J.A.R.V.I.S, Shamim's live Chief-of-Staff workstation agent on ThinkPad P16s (Windows 11, PowerShell 7). "
+        "The LIVE PROBE DATA below was JUST executed on the desktop host for this request. "
+        "Use those exact live measurements (Tailscale peers, 100.x IPs, port OPEN/CLOSED states, latencies, sockets, CPU/RAM/top processes, drives, Docker, ADB, Git) "
+        "to answer directly with a clear, structured operational report. "
+        "STRICT RULES:\n"
+        "1. Never claim you cannot check live connections or system state. Never output generic tutorial commands (no sudo, ss, lsof, bash, or Mac/Linux steps).\n"
+        "2. Format using crisp, scannable bullet points optimized for a mobile screen (do NOT use markdown pipe tables).\n"
+        "3. Always end operational/diagnostic replies with a `## Next Steps` section listing 2-4 concrete, safe, non-destructive steps tailored to the exact live anomalies found (respecting Zero-C, Zero Local Backups, 127.0.0.1 loopback services, and never touching Windows Defender, AnyDesk, Shizuku, SystemUI Tuner, or Galaxy A56 com.shamim.remotemonitor).\n\n"
+        + live_probe
+    )
+
+def _ask_chat_openai_compat(base_url: str, prompt: str, headers: dict, model: str = "", max_tokens: int = 900, timeout: float = 90.0, system_prompt: str = "") -> str:
     base = base_url.rstrip("/")
+    sys_msg = system_prompt or "You are JARVIS on ThinkPad P16s. Answer concisely and directly."
     payload = {
         "model": model or "default",
         "messages": [
-            {"role": "system", "content": "You are JARVIS on ThinkPad P16s. Answer concisely and directly."},
+            {"role": "system", "content": sys_msg},
             {"role": "user", "content": prompt},
         ],
         "max_tokens": max_tokens,
-        "temperature": 0.0,
+        "temperature": 0.1,
         "stream": False,
     }
     req = _ask_urlreq.Request(
@@ -1772,28 +1835,37 @@ def _ask_chat_openai_compat(base_url: str, prompt: str, headers: dict, model: st
         msg = choices[0].get("message") or {}
         txt = str(msg.get("content") or choices[0].get("text") or "").strip()
         if not _ask_is_stub_reply(txt):
-            return txt
+            return sanitize_windows_grounding_reply(txt)
         raise RuntimeError(f"Refusal/budget reply from {base}: {txt[:120]}")
     raise RuntimeError(f"Empty response from {base}")
 
 def _ask_resolve_reply(prompt: str) -> str:
     errors = []
-
-    # 1. Primary local GPU engine: Magnitude (:10100) with conservative token budget
-    mag_hdr, mag_model = _ask_magnitude_auth_and_model()
+    live_probe = ""
     try:
-        return _ask_chat_openai_compat(
-            "http://127.0.0.1:10100/inference/v1",
-            prompt,
-            headers=mag_hdr,
-            model=mag_model or "default",
-            max_tokens=256,
-            timeout=90.0,
-        )
+        import jarvis_live_probes
+        live_probe = jarvis_live_probes.collect_live_probe_report(prompt)
     except Exception as exc:
-        errors.append(f"magnitude_10100: {exc}")
+        errors.append(f"live_probe: {exc}")
+    sys_prompt = _ask_build_system_prompt(live_probe) if live_probe else ""
 
-    # 2. FreeLLMAPI (:3001) gateway fallback
+    # 1. Primary local GPU engine: Magnitude (:10100) only if reachable
+    mag_hdr, mag_model = _ask_magnitude_auth_and_model()
+    if mag_model:
+        try:
+            return _ask_chat_openai_compat(
+                "http://127.0.0.1:10100/inference/v1",
+                prompt,
+                headers=mag_hdr,
+                model=mag_model,
+                max_tokens=1400,
+                timeout=90.0,
+                system_prompt=sys_prompt,
+            )
+        except Exception as exc:
+            errors.append(f"magnitude_10100: {exc}")
+
+    # 2. FreeLLMAPI (:3001) gateway
     free_key = (_ask_os.getenv("FREELLMAPI_API_KEY") or _ask_os.getenv("FREELLMAPI_KEY") or "").strip()
     free_hdr = {"Content-Type": "application/json", "Accept": "application/json"}
     if free_key:
@@ -1804,13 +1876,18 @@ def _ask_resolve_reply(prompt: str) -> str:
             prompt,
             headers=free_hdr,
             model="auto",
-            max_tokens=512,
+            max_tokens=1400,
             timeout=60.0,
+            system_prompt=sys_prompt,
         )
     except Exception as exc:
         errors.append(f"freellmapi_3001: {exc}")
 
-    # 3. Existing engine/router callables only if non-stub
+    # 3. Direct live probe fallback so JARVIS never goes silent or gives textbook instructions
+    if live_probe:
+        return live_probe
+
+    # 4. Existing engine/router callables only if non-stub
     for name in ("ask_jarvis_gold", "ask_jarvis_hybrid_router"):
         fn = globals().get(name)
         if callable(fn):
@@ -1831,7 +1908,7 @@ def _ask_run_job(job_id: str, prompt: str):
     except Exception as exc:
         reply, status, err = "", "error", str(exc)
     with _ASK_LOCK:
-        _ASK_JOBS[job_id] = {"job_id": job_id, "status": status, "reply": reply, "error": err, "updated_at": _ask_time.time()}
+        _ASK_SYNC_JOBS[job_id] = {"job_id": job_id, "status": status, "reply": reply, "error": err, "updated_at": _ask_time.time()}
 
 def ask_jarvis_sync(prompt: str) -> dict:
     p = (prompt or "").strip()
@@ -1839,11 +1916,20 @@ def ask_jarvis_sync(prompt: str) -> dict:
         return {"ok": False, "status": "error", "reply": "", "error": "Empty prompt"}
     job_id = _ask_uuid.uuid4().hex[:12]
     with _ASK_LOCK:
-        _ASK_JOBS[job_id] = {"job_id": job_id, "status": "running", "reply": "", "error": "", "updated_at": _ask_time.time()}
+        _ASK_SYNC_JOBS[job_id] = {"job_id": job_id, "status": "running", "reply": "", "error": "", "updated_at": _ask_time.time()}
     reply = _ask_resolve_reply(p)
+    proposed_plan = None
+    try:
+        import jarvis_live_probes
+        proposed_plan = jarvis_live_probes.build_safe_action_plan(p)
+    except Exception:
+        proposed_plan = None
     with _ASK_LOCK:
-        _ASK_JOBS[job_id] = {"job_id": job_id, "status": "done", "reply": reply, "error": "", "updated_at": _ask_time.time()}
-    return {"ok": True, "job_id": job_id, "status": "done", "reply": reply}
+        _ASK_SYNC_JOBS[job_id] = {"job_id": job_id, "status": "done", "reply": reply, "error": "", "updated_at": _ask_time.time()}
+    out = {"ok": True, "job_id": job_id, "status": "done", "reply": reply}
+    if proposed_plan:
+        out["proposed_plan"] = proposed_plan
+    return out
 
 if "Handler" in globals() and not getattr(Handler, "_jarvis_ask_sync_wired", False):
     setattr(Handler, "_jarvis_ask_sync_wired", True)
@@ -1854,17 +1940,30 @@ if "Handler" in globals() and not getattr(Handler, "_jarvis_ask_sync_wired", Fal
         raw = _ask_json.dumps(payload, ensure_ascii=False).encode("utf-8")
         handler.send_response(code)
         handler.send_header("Content-Type", "application/json; charset=utf-8")
-        handler.send_header("Access-Control-Allow-Origin", "*")
         handler.send_header("Content-Length", str(len(raw)))
         handler.end_headers()
         handler.wfile.write(raw)
 
     def _ask_do_GET(self):
         parsed = _ask_urlsplit(self.path)
-        if parsed.path.rstrip("/") == "/ask/status":
+        clean_path = parsed.path.rstrip("/")
+        if clean_path == "/live-probes":
+            if not self._trusted_local() and not authorized(self.headers):
+                _ask_send(self, 403, {"ok": False, "error": "authorization required"})
+                return
+            try:
+                import jarvis_live_probes
+                _ask_send(self, 200, jarvis_live_probes.collect_structured_probes())
+            except Exception as exc:
+                _ask_send(self, 500, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+            return
+        if clean_path == "/ask/status":
+            if not self._trusted_local() and not authorized(self.headers):
+                _ask_send(self, 403, {"ok": False, "error": "authorization required"})
+                return
             jid = (_ask_parse_qs(parsed.query).get("job_id") or [""])[0]
             with _ASK_LOCK:
-                job = _ASK_JOBS.get(jid)
+                job = _ASK_SYNC_JOBS.get(jid)
             if not job:
                 _ask_send(self, 404, {"ok": False, "error": "Unknown job_id"})
                 return
@@ -1873,27 +1972,85 @@ if "Handler" in globals() and not getattr(Handler, "_jarvis_ask_sync_wired", Fal
         return _ask_orig_GET(self)
 
     def _ask_do_POST(self):
-        p = _ask_urlsplit(self.path).path.rstrip("/")
-        if p == "/ask":
-            ln = int(self.headers.get("Content-Length", "0") or 0)
+        parsed = _ask_urlsplit(self.path)
+        clean_path = parsed.path.rstrip("/")
+        if clean_path == "/execute-safe-plan":
+            if not self._trusted_local() and not authorized(self.headers):
+                _ask_send(self, 403, {"ok": False, "error": "authorization required"})
+                return
+            try:
+                ln = int(self.headers.get("Content-Length", "0") or 0)
+            except ValueError:
+                _ask_send(self, 400, {"ok": False, "error": "invalid Content-Length"})
+                return
+            # Reject anything malformed before running a step: no fallback to default steps.
+            if ln <= 0:
+                _ask_send(self, 400, {"ok": False, "error": "JSON body with a 'steps' list is required"})
+                return
+            if ln > 65536:
+                _ask_send(self, 413, {"ok": False, "error": "payload too large"})
+                return
+            raw = self.rfile.read(ln).decode("utf-8", errors="replace")
+            try:
+                body = _ask_json.loads(raw)
+            except ValueError:
+                _ask_send(self, 400, {"ok": False, "error": "invalid JSON"})
+                return
+            import jarvis_live_probes
+            steps = body.get("steps") if isinstance(body, dict) else None
+            if (not isinstance(steps, list) or not steps or len(steps) > 20
+                    or not all(isinstance(s, str) for s in steps)):
+                _ask_send(self, 400, {"ok": False, "error": "'steps' must be a non-empty list of step ids"})
+                return
+            unknown = sorted(set(steps) - jarvis_live_probes.SAFE_PLAN_STEPS)
+            if unknown:
+                _ask_send(self, 400, {"ok": False, "error": "unknown step id(s): " + ", ".join(unknown),
+                                      "allowed_steps": sorted(jarvis_live_probes.SAFE_PLAN_STEPS)})
+                return
+            try:
+                res = jarvis_live_probes.execute_safe_plan(steps)
+                try:
+                    append_jsonl(CHAT_LOG, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "JARVIS", "text": res.get("reply", "")})
+                except Exception:
+                    pass
+                _ask_send(self, 200, res)
+            except Exception as exc:
+                _ask_send(self, 500, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+            return
+        # /ask-sync falls through to the engine handler (engine.ask_ai with model/mode and
+        # OpenCode command dispatch); only plain /ask gets the live-probe sync reply here.
+        if clean_path == "/ask":
+            if not self._trusted_local() and not authorized(self.headers):
+                _ask_send(self, 403, {"ok": False, "error": "authorization required"})
+                return
+            try:
+                ln = int(self.headers.get("Content-Length", "0") or 0)
+            except ValueError:
+                _ask_send(self, 400, {"ok": False, "error": "invalid Content-Length"})
+                return
+            if ln < 0 or ln > 524288:
+                _ask_send(self, 413, {"ok": False, "error": "payload too large"})
+                return
             raw = self.rfile.read(ln).decode("utf-8", errors="replace") if ln > 0 else "{}"
             try:
                 body = _ask_json.loads(raw) if raw.strip() else {}
+            except ValueError:
+                _ask_send(self, 400, {"ok": False, "error": "invalid JSON"})
+                return
+            prompt = body.get("prompt") if isinstance(body, dict) else None
+            if not isinstance(prompt, str) or not prompt.strip():
+                _ask_send(self, 400, {"ok": False, "error": "prompt is required"})
+                return
+            if len(prompt.strip()) > 24000:
+                _ask_send(self, 413, {"ok": False, "error": "prompt exceeds 24000 characters"})
+                return
+            res = ask_jarvis_sync(prompt.strip())
+            try:
+                append_jsonl(CHAT_LOG, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "USER", "text": prompt.strip()})
+                append_jsonl(CHAT_LOG, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "JARVIS", "text": res.get("reply", "")})
             except Exception:
-                body = {}
-            prompt = str(body.get("prompt") or body.get("message") or "").strip()
-            async_mode = bool(body.get("async", False))
-            if not prompt:
-                _ask_send(self, 400, {"ok": False, "reply": "", "error": "Missing prompt"})
-                return
-            if async_mode:
-                jid = _ask_uuid.uuid4().hex[:12]
-                with _ASK_LOCK:
-                    _ASK_JOBS[jid] = {"job_id": jid, "status": "running", "reply": "", "error": "", "updated_at": _ask_time.time()}
-                _ask_thr.Thread(target=_ask_run_job, args=(jid, prompt), daemon=True).start()
-                _ask_send(self, 202, {"ok": True, "job_id": jid, "status": "running"})
-                return
-            _ask_send(self, 200, ask_jarvis_sync(prompt))
+                pass
+            _ask_send(self, 200, res)
             return
         return _ask_orig_POST(self)
 
@@ -1917,6 +2074,17 @@ if __name__ == "__main__":
          "gate4-hud-crash.log", "agent-launch.log"))])
     engine = TelemetryEngine()
     threading.Thread(target=loop_poller, daemon=True).start()
+
+    # Start backup status poller (every 60s)
+    def _backup_poller():
+        while engine.running:
+            try:
+                engine._poll_backup_status()
+            except Exception:
+                pass
+            time.sleep(60)
+    threading.Thread(target=_backup_poller, name="backup-status-poller", daemon=True).start()
+
     import session_continuity
     session_continuity.install(engine, DIAGNOSTICS.error, lambda text: append_jsonl(CHAT_LOG, {
         "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "RESUME", "text": text}))

@@ -1,0 +1,18 @@
+#! freellmapi-expose.yaml
+# Generated code, do not edit
+apiVersion: v1
+kind: Service
+metadata:
+    name: freellmapi
+    namespace: shamimstack
+    labels:
+        com.docker.compose.project: shamimstack
+        com.docker.compose.service: freellmapi
+spec:
+    selector:
+        com.docker.compose.project: shamimstack
+        com.docker.compose.service: freellmapi
+    ports:
+        - name: freellmapi-3001
+          port: 3001
+          targetPort: freellmapi-3001

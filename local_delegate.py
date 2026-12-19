@@ -19,8 +19,22 @@ RETIRED_PROVIDERS = {
     11434: ("OLLAMA_URL", "ollama11434", "/api/chat"),
 }
 RETIRED_PORTS = frozenset({10100, 11434, 1339, 31415, 8773, 2375})
-MAGNITUDE_STATUS = {"retired": True, "enabled": False, "reachable": False,
-                    "active": False, "loaded_model": None}
+MAGNITUDE_PORT = 10100
+# Magnitude :10100 is ACTIVE (loopback-only local engine). These are the static fields;
+# magnitude_status() adds the live reachability. Routing is unchanged: inference still
+# goes only to ports in PROVIDERS or legacy_ports.
+MAGNITUDE_STATUS = {"retired": False, "enabled": True, "port": MAGNITUDE_PORT,
+                    "reachable": False, "active": False, "loaded_model": None}
+
+
+def magnitude_status(timeout=0.25):
+    """MAGNITUDE_STATUS with reachable/active set from a live loopback probe of :10100."""
+    try:
+        with socket.create_connection(("127.0.0.1", MAGNITUDE_PORT), timeout=timeout):
+            up = True
+    except OSError:
+        up = False
+    return {**MAGNITUDE_STATUS, "reachable": up, "active": up}
 DIAGNOSTICS = Diagnostics("delegate", ())
 ROUTING_FILE = Path(os.getenv("SHAMIMSTACK_PROVIDERS") or Path(__file__).resolve().parent / "config" / "providers.toml")
 _ROUTING_DEFAULTS = {

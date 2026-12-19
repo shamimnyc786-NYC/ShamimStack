@@ -67,7 +67,7 @@ def jarvis_run_tool(tool_name: str) -> dict[str, Any]:
 @mcp.tool()
 def jarvis_ask(prompt: str) -> dict[str, Any]:
     """Send a Chief of Staff prompt to JARVIS on :8771."""
-    return _call_jarvis("/ask", method="POST", payload={"prompt": prompt}, timeout=90)
+    return _call_jarvis("/ask-sync", method="POST", payload={"prompt": prompt}, timeout=90)
 
 
 if __name__ == "__main__":

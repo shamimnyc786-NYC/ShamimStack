@@ -1,0 +1,15 @@
+#! kustomization.yaml
+# Generated code, do not edit
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+    - 0-shamimstack-namespace.yaml
+    - default-network-policy.yaml
+    - freellmapi-deployment.yaml
+    - freellmapi-expose.yaml
+    - freellmapi-freellmapi-data-persistentVolumeClaim.yaml
+    - freellmapi-service.yaml
+    - telemetry-deployment.yaml
+    - telemetry-expose.yaml
+    - telemetry-service.yaml
+    - telemetry-telemetry-data-persistentVolumeClaim.yaml

@@ -1,0 +1,19 @@
+#! telemetry-service.yaml
+# Generated code, do not edit
+apiVersion: v1
+kind: Service
+metadata:
+    name: telemetry-published
+    namespace: shamimstack
+    labels:
+        com.docker.compose.project: shamimstack
+        com.docker.compose.service: telemetry
+spec:
+    selector:
+        com.docker.compose.project: shamimstack
+        com.docker.compose.service: telemetry
+    ports:
+        - name: telemetry-8772
+          port: 8772
+          protocol: TCP
+          targetPort: telemetry-8771

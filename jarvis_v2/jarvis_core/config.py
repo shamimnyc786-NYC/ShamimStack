@@ -1,11 +1,15 @@
 from __future__ import annotations
 import os
 import tomllib
-import winreg
+try:
+    import winreg
+except ImportError:  # non-Windows (CI, tests)
+    winreg = None
 from pathlib import Path
 
 HOME = Path.home()
-STACK_DIR = Path(os.environ.get("SHAMIMSTACK_DIR", r"E:\Workspaces\ShamimStack"))
+# Default: the checkout this package lives in (jarvis_v2/jarvis_core -> repo root).
+STACK_DIR = Path(os.environ.get("SHAMIMSTACK_DIR") or Path(__file__).resolve().parents[2])
 REMONI_DIR = Path(os.environ.get("REMONI_DIR", r"E:\Workspaces\ReMoni"))
 LOG_DIR = Path(os.environ.get("JARVIS_LOG_DIR", r"E:\Telemetry\JarvisLogs"))
 LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -46,14 +50,18 @@ ACTIVE_PORTS = {
     "jarvis": 8771,
     "freellmapi": 3001,
     "telemetry": 8772,
+    "magnitude": 10100,
 }
 RETIRED_PORTS = {
-    "magnitude": 10100,
     "ollama": 11434,
     "llama_cpp_1339": 1339,
     "legacy_31415": 31415,
     "legacy_relay_8773": 8773,
     "docker_tcp_2375": 2375,
+}
+# Uninstalled services: their ports must stay closed and they are never reported as active.
+ABSENT_PORTS = {
+    "openclaw": 18789,  # uninstalled
 }
 ADB_FLEET = {
     "galaxy_a56_host": "100.80.120.118:5555",
@@ -64,6 +72,8 @@ def get_env_or_user_reg(name: str, default: str = "") -> str:
     val = os.environ.get(name, "").strip()
     if val:
         return val
+    if winreg is None:
+        return default
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
             reg_val, _ = winreg.QueryValueEx(key, name)
@@ -76,8 +86,8 @@ def get_env_or_user_reg(name: str, default: str = "") -> str:
 CHIEF_OF_STAFF_PREAMBLE = """You are JARVIS, Shamim's Chief of Staff and local engineering assistant on Windows 11 (ThinkPad P16s Gen 2, Ryzen 7 PRO 7840U / Radeon 780M).
 Operating Rules:
 1. Ground every status claim in the live telemetry snapshot or real tool output. Never guess ports, RAM, git status, or ADB states.
-2. Active stack ports: :8771 (Jarvis), :3001 (FreeLLMAPI), :8772 (Telemetry).
+2. Active stack ports: :8771 (Jarvis), :3001 (FreeLLMAPI), :8772 (Telemetry), :10100 (Magnitude, loopback).
 3. Brain model: FreeLLMAPI (:3001), the sole inference backend.
-4. Retired ports (:10100 Magnitude, :11434 Ollama, :1339, :31415, :8773, :2375) MUST remain closed; never suggest starting them.
+4. Retired ports (:11434 Ollama, :1339, :31415, :8773, :2375) MUST remain closed; never suggest starting them. OpenClaw (:18789) is uninstalled.
 5. Keep replies executive, direct, concise, and actionable.
 6. Never expose raw API keys or secrets."""

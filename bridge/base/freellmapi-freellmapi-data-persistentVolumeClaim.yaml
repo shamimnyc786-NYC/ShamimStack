@@ -1,0 +1,18 @@
+#! freellmapi-freellmapi-data-persistentVolumeClaim.yaml
+# Generated code, do not edit
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+    name: freellmapi-freellmapi-data
+    namespace: shamimstack
+    labels:
+        com.docker.compose.service: freellmapi
+        com.docker.compose.volume: freellmapi-data
+spec:
+    accessModes:
+        # TODO would need to check which services use this volume
+        - ReadWriteOnce
+    volumeMode: Filesystem
+    resources:
+        requests:
+            storage: 100Mi
