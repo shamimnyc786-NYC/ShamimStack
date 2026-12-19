@@ -3,6 +3,7 @@ import json
 import os
 import socket
 import threading
+import time
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -96,6 +97,15 @@ class RelayServer(ThreadingHTTPServer):
                 DIAGNOSTICS.record("other", "admission", 503)
                 request.sendall(b'HTTP/1.0 503 Service Unavailable\r\nRetry-After: 1\r\n'
                                 b'Content-Length: 0\r\nConnection: close\r\n\r\n')
+                request.shutdown(socket.SHUT_WR)
+                request.settimeout(0.05)
+                drained = 0
+                deadline = time.monotonic() + 0.1
+                while drained < 8192 and time.monotonic() < deadline:
+                    chunk = request.recv(min(4096, 8192 - drained))
+                    if not chunk:
+                        break
+                    drained += len(chunk)
             except OSError:
                 pass
             finally:
