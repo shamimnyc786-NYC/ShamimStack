@@ -90,6 +90,22 @@ class TelemetryTests(unittest.TestCase):
                 time.sleep(0.02)
             self.assertEqual(result.get("reply"), "async test reply")
 
+    def test_execute_safe_plan_rejects_malformed_requests(self):
+        import jarvis_live_probes
+        auth = "Bearer " + os.environ["SHAMIMSTACK_API_TOKEN"]
+        bad = ["", "not json", "[]", "{}", '{"steps": "c_drive_enforce"}', '{"steps": []}',
+               '{"steps": [1]}', '{"steps": ["rm_rf_everything"]}']
+        with patch.object(jarvis_live_probes, "execute_safe_plan") as executor:
+            for body in bad:
+                status, payload = self.request("/execute-safe-plan", body, Authorization=auth)
+                self.assertEqual(status, 400, body)
+                self.assertFalse(payload["ok"])
+            executor.assert_not_called()
+            executor.return_value = {"ok": True, "reply": "done"}
+            status, _ = self.request("/execute-safe-plan", '{"steps": ["git_snapshot"]}', Authorization=auth)
+            self.assertEqual(status, 200)
+            executor.assert_called_once_with(["git_snapshot"])
+
     def test_qwen_router_falls_back_to_local_freellm(self):
         hud = self.hud
         calls = []

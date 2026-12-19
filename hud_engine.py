@@ -1983,14 +1983,31 @@ if "Handler" in globals() and not getattr(Handler, "_jarvis_ask_sync_wired", Fal
             except ValueError:
                 _ask_send(self, 400, {"ok": False, "error": "invalid Content-Length"})
                 return
-            raw = self.rfile.read(ln).decode("utf-8", errors="replace") if 0 < ln <= 65536 else "{}"
+            # Reject anything malformed before running a step: no fallback to default steps.
+            if ln <= 0:
+                _ask_send(self, 400, {"ok": False, "error": "JSON body with a 'steps' list is required"})
+                return
+            if ln > 65536:
+                _ask_send(self, 413, {"ok": False, "error": "payload too large"})
+                return
+            raw = self.rfile.read(ln).decode("utf-8", errors="replace")
             try:
-                body = _ask_json.loads(raw) if raw.strip() else {}
+                body = _ask_json.loads(raw)
             except ValueError:
-                body = {}
-            steps = body.get("steps") if isinstance(body, dict) and isinstance(body.get("steps"), list) else None
+                _ask_send(self, 400, {"ok": False, "error": "invalid JSON"})
+                return
+            import jarvis_live_probes
+            steps = body.get("steps") if isinstance(body, dict) else None
+            if (not isinstance(steps, list) or not steps or len(steps) > 20
+                    or not all(isinstance(s, str) for s in steps)):
+                _ask_send(self, 400, {"ok": False, "error": "'steps' must be a non-empty list of step ids"})
+                return
+            unknown = sorted(set(steps) - jarvis_live_probes.SAFE_PLAN_STEPS)
+            if unknown:
+                _ask_send(self, 400, {"ok": False, "error": "unknown step id(s): " + ", ".join(unknown),
+                                      "allowed_steps": sorted(jarvis_live_probes.SAFE_PLAN_STEPS)})
+                return
             try:
-                import jarvis_live_probes
                 res = jarvis_live_probes.execute_safe_plan(steps)
                 try:
                     append_jsonl(CHAT_LOG, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "JARVIS", "text": res.get("reply", "")})

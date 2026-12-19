@@ -1,3 +1,4 @@
+Set-StrictMode -Version Latest
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
 $RemoteRoot    = 'gdrive:ShamimStack-Backups/Auto20Min'
@@ -12,6 +13,8 @@ $LocalBackupRt = 'E:\Workspaces\ShamimStack\backups'
 $ComposeDir    = 'E:\Workspaces\ShamimStack'
 $TaskName      = 'ShamimStack-Rclone-20Min-Backup'
 $BackupScript  = 'E:\Tools\Invoke-Rclone20MinBackup.ps1'
+# Zero-C: restore staging never goes to C:. Override with SHAMIMSTACK_STAGING_DIR.
+$StageRoot     = if ($env:SHAMIMSTACK_STAGING_DIR) { $env:SHAMIMSTACK_STAGING_DIR } else { 'D:\Temp' }
 $KeepHours     = 72
 $MinKeep       = 3
 
@@ -205,27 +208,69 @@ function Restore-SelectedSnapshot {
         return
     }
     $snap = $Matches[1]
-    $res = [System.Windows.MessageBox]::Show("Restore shamimstack_freellmapi-data from snapshot $snap? Current volume will be backed up first.", 'Confirm Restore', 'YesNo', 'Warning')
+    $res = [System.Windows.MessageBox]::Show("Restore shamimstack_freellmapi-data from snapshot ${snap}? Current volume will be backed up first.", 'Confirm Restore', 'YesNo', 'Warning')
     if ($res -ne 'Yes') { return }
 
-    $tmp = Join-Path $env:TEMP "restore_$snap"
-    Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
-    New-Item -ItemType Directory -Path $tmp -Force | Out-Null
-    rclone copy "$RemoteVolumes/$snap/shamimstack_freellmapi-data.tgz" $tmp 2>$null
-    $tgz = Join-Path $tmp 'shamimstack_freellmapi-data.tgz'
-    if (-not (Test-Path -LiteralPath $tgz)) {
-        Write-JarvisNote "Restore failed: shamimstack_freellmapi-data.tgz not in $snap."
+    $stageDrive = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($StageRoot))
+    if ($stageDrive -match '^[Cc]:') {
+        Write-JarvisNote "Restore refused: staging dir $StageRoot is on C:. Set SHAMIMSTACK_STAGING_DIR to a D: or E: folder."
         return
     }
-    Push-Location $ComposeDir
+    New-Item -ItemType Directory -Path $StageRoot -Force | Out-Null
+    $tmp = Join-Path $StageRoot "restore_$snap"
+    Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Path $tmp -Force | Out-Null
+    $restored = $false
     try {
-        docker compose stop freellmapi 2>$null | Out-Null
-        docker run --rm -v shamimstack_freellmapi-data:/vol -v "${tmp}:/backup:ro" alpine sh -c "rm -rf /vol/* /vol/.[!.]* /vol/..?* && tar -xzf /backup/shamimstack_freellmapi-data.tgz -C /vol" 2>$null
-        docker compose start freellmapi 2>$null | Out-Null
-        Write-JarvisNote "Restored shamimstack_freellmapi-data from $snap and restarted freellmapi."
+        rclone copy "$RemoteVolumes/$snap/shamimstack_freellmapi-data.tgz" $tmp 2>$null
+        $tgz = Join-Path $tmp 'shamimstack_freellmapi-data.tgz'
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tgz)) {
+            Write-JarvisNote "Restore failed: could not download shamimstack_freellmapi-data.tgz from $snap. Volume untouched."
+            return
+        }
+        # Validate the whole archive before the live volume is touched.
+        docker run --rm -v "${tmp}:/backup:ro" alpine tar -tzf /backup/shamimstack_freellmapi-data.tgz 2>$null | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-JarvisNote "Restore failed: archive from $snap is corrupt or truncated. Volume untouched."
+            return
+        }
+        Push-Location $ComposeDir
+        try {
+            docker compose stop freellmapi 2>$null | Out-Null
+            # Rollback copy of the current volume, kept only until the restore succeeds.
+            docker run --rm -v shamimstack_freellmapi-data:/vol:ro -v "${tmp}:/backup" alpine tar -czf /backup/pre-restore.tgz -C /vol . 2>$null
+            if ($LASTEXITCODE -ne 0) {
+                docker compose start freellmapi 2>$null | Out-Null
+                Write-JarvisNote 'Restore aborted: could not snapshot the current volume first. Volume untouched; freellmapi restarted.'
+                return
+            }
+            docker run --rm -v shamimstack_freellmapi-data:/vol -v "${tmp}:/backup:ro" alpine sh -c "rm -rf /vol/* /vol/.[!.]* /vol/..?* && tar -xzf /backup/shamimstack_freellmapi-data.tgz -C /vol" 2>$null
+            if ($LASTEXITCODE -ne 0) {
+                docker run --rm -v shamimstack_freellmapi-data:/vol -v "${tmp}:/backup:ro" alpine sh -c "rm -rf /vol/* /vol/.[!.]* /vol/..?* && tar -xzf /backup/pre-restore.tgz -C /vol" 2>$null
+                $rolledBack = ($LASTEXITCODE -eq 0)
+                docker compose start freellmapi 2>$null | Out-Null
+                if ($rolledBack) {
+                    Write-JarvisNote "Restore from $snap failed during extraction; previous volume rolled back and freellmapi restarted."
+                } else {
+                    Write-JarvisNote "Restore from $snap failed AND rollback failed. Pre-restore copy kept at $tmp\pre-restore.tgz."
+                }
+                return
+            }
+            docker compose start freellmapi 2>$null | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                Write-JarvisNote "Restored data from $snap, but freellmapi did not start. Pre-restore copy kept at $tmp\pre-restore.tgz."
+                return
+            }
+            $restored = $true
+            Write-JarvisNote "Restored shamimstack_freellmapi-data from $snap and restarted freellmapi."
+        } finally {
+            Pop-Location
+        }
     } finally {
-        Pop-Location
-        Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        # Keep staging (with pre-restore.tgz) only when a failure left something to recover.
+        if ($restored -or -not (Test-Path -LiteralPath (Join-Path $tmp 'pre-restore.tgz'))) {
+            Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
     Update-HUD
 }
@@ -305,29 +350,35 @@ $ctrl.LstVolumes.Add_SelectionChanged({
 })
 
 $ctrl.BtnRefresh.Add_Click({ Update-HUD })
-$ctrl.BtnRunNow.Add_Click({
+$runBackup = {
     Write-JarvisNote 'Launching Invoke-Rclone20MinBackup.ps1...'
     Start-Process pwsh.exe -ArgumentList "-NoProfile -File `"$BackupScript`"" -WindowStyle Minimized
-})
-$ctrl.BtnDryPrune.Add_Click({ Invoke-VolumePrune -DryRunMode $true })
-$ctrl.BtnPrune.Add_Click({
-    if ([System.Windows.MessageBox]::Show('Purge Auto20Min/volumes folders older than 72h (keeping newest 3)?', 'Confirm Prune', 'YesNo', 'Warning') -eq 'Yes') {
+}
+# Real pruning always goes through this confirmation, from the button or the command deck.
+$confirmPrune = {
+    if ([System.Windows.MessageBox]::Show("Purge Auto20Min/volumes folders older than ${KeepHours}h (keeping newest $MinKeep)?", 'Confirm Prune', 'YesNo', 'Warning') -eq 'Yes') {
         Invoke-VolumePrune -DryRunMode $false
     }
-})
+}
+$ctrl.BtnRunNow.Add_Click($runBackup)
+$ctrl.BtnDryPrune.Add_Click({ Invoke-VolumePrune -DryRunMode $true })
+$ctrl.BtnPrune.Add_Click($confirmPrune)
 $ctrl.BtnRestore.Add_Click({ Restore-SelectedSnapshot })
 
 $sendCmd = {
     $q = $ctrl.TxtCmd.Text.Trim()
     if (-not $q) { return }
     $ctrl.TxtCmd.Clear()
+    # Whole-word matches with break: a switch -Regex otherwise runs every matching clause,
+    # so 'dry prune' used to preview AND purge, and 'prune' also matched 'run'.
     switch -Regex ($q.ToLowerInvariant()) {
-        'status|health|summary' {
+        '^(status|health|summary)$' {
             Write-JarvisNote ("Latest={0} | FreeLLMAPI={1} | Telemetry={2}" -f $ctrl.TxtLatestVol.Text, $ctrl.TxtFreeApi.Text, $ctrl.TxtTelemetry.Text)
+            break
         }
-        'backup|sync|run' { & $ctrl.BtnRunNow.RaiseEvent([System.Windows.RoutedEventArgs][System.Windows.Controls.Button]::ClickEvent) }
-        'dry' { Invoke-VolumePrune -DryRunMode $true }
-        'prune' { Invoke-VolumePrune -DryRunMode $false }
+        '^(backup|sync|run)$' { & $runBackup; break }
+        '^dry(\s+prune)?$' { Invoke-VolumePrune -DryRunMode $true; break }
+        '^prune$' { & $confirmPrune; break }
         default { Write-JarvisNote "Command '$q' logged to JARVIS awareness. Use: status, backup, dry, prune." }
     }
 }

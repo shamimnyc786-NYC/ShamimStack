@@ -45,3 +45,23 @@ def test_build_safe_action_plan_includes_safety_gate():
     assert "adb_safe_refresh" in step_ids
     assert "safety_gate_verify" in step_ids
     assert step_ids[-1] == "safety_gate_verify"
+
+
+def test_failed_adb_refresh_fails_the_plan(monkeypatch):
+    host = {"drives": {"C": {"free_gb": 50.0}}, "ram_free_gb": 8.0}
+    port = {"open": True}
+    local = {"docker": [], "active_ports": {"8771": port, "8772": port, "3001": port}}
+    monkeypatch.setattr(probes, "collect_host_resources", lambda top_n=3: host)
+    monkeypatch.setattr(probes, "collect_local_ports_and_docker", lambda: local)
+
+    def fake_run(args, timeout=5.0, cwd=None):
+        if "devices" in args:
+            return 0, "List of devices attached\nemulator-5554 device product:x\n"
+        return 1, "error: reverse failed"
+
+    monkeypatch.setattr(probes, "_run_cmd", fake_run)
+    res = probes.execute_safe_plan(["adb_safe_refresh"])
+    steps = {s["step"]: s for s in res["results"]}
+    assert steps["adb_safe_refresh"]["ok"] is False
+    assert res["ok"] is False
+    assert "NOTHING BROKE" not in res.get("reply", "")

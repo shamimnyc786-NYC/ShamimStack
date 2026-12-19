@@ -359,9 +359,12 @@ def build_safe_action_plan(prompt: str, probes: dict[str, Any] | None = None) ->
     }
 
 
+SAFE_PLAN_STEPS = frozenset({"c_drive_enforce", "docker_health_check", "adb_safe_refresh", "git_snapshot", "safety_gate_verify"})
+
+
 def execute_safe_plan(step_ids: list[str] | None = None) -> dict[str, Any]:
     """Execute whitelisted non-destructive remediation steps with before/after safety verification."""
-    allowed = {"c_drive_enforce", "docker_health_check", "adb_safe_refresh", "git_snapshot", "safety_gate_verify"}
+    allowed = SAFE_PLAN_STEPS
     requested = [s for s in (step_ids or []) if s in allowed]
     if not requested:
         requested = ["c_drive_enforce", "docker_health_check", "safety_gate_verify"]
@@ -412,10 +415,14 @@ def execute_safe_plan(step_ids: list[str] | None = None) -> dict[str, Any]:
             rc, out = _run_cmd([adb_exe, "devices", "-l"], timeout=4.0)
             emus = [ln.split()[0] for ln in out.splitlines()[1:] if ln.strip().startswith("emulator-") and " device " in f" {ln} "]
             rev_notes = []
+            reverses_ok = True
             for emu in emus:
                 rrc, _ = _run_cmd([adb_exe, "-s", emu, "reverse", "tcp:8771", "tcp:8771"], timeout=3.0)
+                reverses_ok = reverses_ok and rrc == 0
                 rev_notes.append(f"{emu} reverse:8771={'OK' if rrc == 0 else 'WARN'}")
-            ok = rc == 0
+            ok = rc == 0 and reverses_ok
+            if not ok:
+                overall_ok = False
             detail = f"Emulators={len(emus)} ({', '.join(rev_notes) or 'none'}); A56 untouched."
             results.append({"step": sid, "ok": ok, "ms": round((time.perf_counter() - t0) * 1000), "detail": detail})
 
