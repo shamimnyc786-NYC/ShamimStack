@@ -1,5 +1,7 @@
 #! freellmapi-deployment.yaml
 # Generated code, do not edit
+# Hand edit: ENCRYPTION_KEY comes from Secret shamimstack-secrets (key freellmapi-encryption-key), never a literal value.
+# If you regenerate this file, re-apply that change before committing.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -30,7 +32,10 @@ spec:
                   imagePullPolicy: IfNotPresent
                   env:
                     - name: ENCRYPTION_KEY
-                      value: "32bde8e6273fa115b3eea64cdcd3e976b1fbab5c5bb4a5ada5a4646681768f2a"
+                      valueFrom:
+                        secretKeyRef:
+                          name: shamimstack-secrets
+                          key: freellmapi-encryption-key
                     - name: FREELLMAPI_HOST_BIND
                       value: "127.0.0.1"
                     - name: HOST
