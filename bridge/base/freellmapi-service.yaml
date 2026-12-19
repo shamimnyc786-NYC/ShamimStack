@@ -1,0 +1,23 @@
+# check if there is at least one published port
+
+#! freellmapi-service.yaml
+# Generated code, do not edit
+apiVersion: v1
+kind: Service
+metadata:
+    name: freellmapi-published
+    namespace: shamimstack
+    labels:
+        com.docker.compose.project: shamimstack
+        com.docker.compose.service: freellmapi
+spec:
+    selector:
+        com.docker.compose.project: shamimstack
+        com.docker.compose.service: freellmapi
+    ports:
+        - name: freellmapi-3001
+          port: 3001
+          protocol: TCP
+          targetPort: freellmapi-3001
+
+# check if there is at least one published port

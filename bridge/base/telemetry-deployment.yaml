@@ -1,0 +1,59 @@
+#! telemetry-deployment.yaml
+# Generated code, do not edit
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+    name: telemetry
+    namespace: shamimstack
+    labels:
+        com.docker.compose.project: shamimstack
+        com.docker.compose.service: telemetry
+spec:
+    replicas: 1
+    selector:
+        matchLabels:
+            com.docker.compose.project: shamimstack
+            com.docker.compose.service: telemetry
+    strategy:
+        type: Recreate
+    template:
+        metadata:
+            labels:
+                com.docker.compose.project: shamimstack
+                com.docker.compose.service: telemetry
+                com.docker.compose.network.default: "true"
+        spec:
+            restartPolicy: unless-stopped
+            containers:
+                - name: shamim-telemetry
+                  image: shamimstack-telemetry
+                  imagePullPolicy: IfNotPresent
+                  env:
+                    - name: FREELLMAPI_URL
+                      value: "http://freellmapi:3001"
+                    - name: HOST
+                      value: "0.0.0.0"
+                    - name: LLAMA_URL
+                      value: "http://host.docker.internal:1339"
+                    - name: OLLAMA_URL
+                      value: "http://host.docker.internal:11434"
+                    - name: PORT
+                      value: "8771"
+                    - name: SHAMIMSTACK_API_TOKEN
+                      value: "75702A1549B1D326C81C39700271739F76C993730A5061596B7EC408109B03D4"
+                    - name: SHAMIMSTACK_DATA_DIR
+                      value: "/data"
+                  securityContext:
+                    readOnlyRootFilesystem: true
+                    capabilities:
+                        drop: [ALL]
+                  ports:
+                    - name: telemetry-8771
+                      containerPort: 8771
+                  volumeMounts:
+                    - name: data
+                      mountPath: /data
+            volumes:
+                - name: data
+                  persistentVolumeClaim:
+                    claimName: telemetry-telemetry-data

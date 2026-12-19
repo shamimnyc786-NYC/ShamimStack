@@ -1,0 +1,49 @@
+#! freellmapi-deployment.yaml
+# Generated code, do not edit
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+    name: freellmapi
+    namespace: shamimstack
+    labels:
+        com.docker.compose.project: shamimstack
+        com.docker.compose.service: freellmapi
+spec:
+    replicas: 1
+    selector:
+        matchLabels:
+            com.docker.compose.project: shamimstack
+            com.docker.compose.service: freellmapi
+    strategy:
+        type: Recreate
+    template:
+        metadata:
+            labels:
+                com.docker.compose.project: shamimstack
+                com.docker.compose.service: freellmapi
+                com.docker.compose.network.default: "true"
+        spec:
+            restartPolicy: unless-stopped
+            containers:
+                - name: shamim-freellmapi
+                  image: ghcr.io/tashfeenahmed/freellmapi@sha256:98bfe870c08b266a4494206738f872ea2662b3efd5331a42c8ebf56835e27c1c
+                  imagePullPolicy: IfNotPresent
+                  env:
+                    - name: ENCRYPTION_KEY
+                      value: "32bde8e6273fa115b3eea64cdcd3e976b1fbab5c5bb4a5ada5a4646681768f2a"
+                    - name: FREELLMAPI_HOST_BIND
+                      value: "127.0.0.1"
+                    - name: HOST
+                      value: "0.0.0.0"
+                    - name: PORT
+                      value: "3001"
+                  ports:
+                    - name: freellmapi-3001
+                      containerPort: 3001
+                  volumeMounts:
+                    - name: app-server-data
+                      mountPath: /app/server/data
+            volumes:
+                - name: app-server-data
+                  persistentVolumeClaim:
+                    claimName: freellmapi-freellmapi-data

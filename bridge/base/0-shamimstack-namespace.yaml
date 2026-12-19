@@ -1,0 +1,8 @@
+#! 0-shamimstack-namespace.yaml
+# Generated code, do not edit
+apiVersion: v1
+kind: Namespace
+metadata:
+    name: shamimstack
+    labels:
+        com.docker.compose.project: shamimstack

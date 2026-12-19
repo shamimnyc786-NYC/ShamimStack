@@ -1,0 +1,27 @@
+{
+  "updated_at": "2026-12-19T01:50:27.0360137-05:00",
+  "task_name": "ShamimStack-Rclone-20Min-Backup",
+  "dry_run": false,
+  "remote_volumes": "gdrive:ShamimStack-Backups/Auto20Min/volumes",
+  "latest_snapshot": "20261219-0150",
+  "snapshot_count": 54,
+  "recent_snapshots": [
+    "20261219-0150",
+    "20261219-0132",
+    "20261219-0110",
+    "20261219-0052",
+    "20261219-0041",
+    "20261218-2347",
+    "20261218-2328",
+    "20261218-2309",
+    "20261218-2250",
+    "20261218-2231"
+  ],
+  "log_file": "E:\\Telemetry\\JarvisLogs\\rclone_20min_sync.log",
+  "status_json": "E:\\Telemetry\\JarvisLogs\\rclone_20min_status.json",
+  "errors_count": 1,
+  "containers": {
+    "telemetry": "127.0.0.1:8772->8771/tcp",
+    "freellmapi": "127.0.0.1:3001->3001/tcp"
+  }
+}
