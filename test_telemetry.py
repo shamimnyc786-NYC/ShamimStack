@@ -73,11 +73,16 @@ class TelemetryTests(unittest.TestCase):
             self.hud.engine.last_sample -= 31
             self.assertEqual(self.request("/ready")[0], 503)
 
-    def test_ask_uses_bounded_async_queue(self):
+    def test_ask_async_uses_bounded_queue_and_ask_stays_sync(self):
         hud = self.hud
         self.assertIsNot(hud._ASK_JOBS, hud._ASK_SYNC_JOBS)
+        # Owner decision: plain /ask answers synchronously; the queued contract lives on /ask-async.
+        status, reply = self.request("/ask", json.dumps({"prompt": "sync test"}))
+        self.assertEqual(status, 200)
+        self.assertEqual(reply.get("status"), "done")
+        self.assertIn("reply", reply)
         with patch.object(hud.engine, "ask_ai", return_value="async test reply"):
-            status, accepted = self.request("/ask", json.dumps({"prompt": "async test"}))
+            status, accepted = self.request("/ask-async", json.dumps({"prompt": "async test"}))
             self.assertEqual(status, 202)
             self.assertEqual(accepted["status"], "queued")
             self.assertEqual(self.request("/ask/status?job_id=" + accepted["job_id"])[0], 404)
