@@ -2017,7 +2017,9 @@ if "Handler" in globals() and not getattr(Handler, "_jarvis_ask_sync_wired", Fal
             except Exception as exc:
                 _ask_send(self, 500, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
             return
-        if clean_path in ("/ask", "/ask-sync"):
+        # /ask-sync falls through to the engine handler (engine.ask_ai with model/mode and
+        # OpenCode command dispatch); only plain /ask gets the live-probe sync reply here.
+        if clean_path == "/ask":
             if not self._trusted_local() and not authorized(self.headers):
                 _ask_send(self, 403, {"ok": False, "error": "authorization required"})
                 return
