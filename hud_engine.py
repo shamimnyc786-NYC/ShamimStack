@@ -12,7 +12,7 @@ import math
 import re
 import tempfile
 from local_delegate import provider_config
-from local_delegate import MAGNITUDE_STATUS
+from local_delegate import MAGNITUDE_STATUS, magnitude_status
 from stack_runtime import ROOT, Diagnostics, ObservedHandler, authorized, migrate_native_state
 import shutil
 import socket
@@ -109,7 +109,7 @@ def infrastructure_state() -> dict:
     docker_root = docker_root or "E:/HyperV/VHDs"
     return {"manifest": str(MANIFEST_PATH), "wsl_enabled": manifest.get("wsl_enabled"),
             "drive_free_gb": drives, "dev_vhdx": Path("D:/Dev.vhdx").exists(),
-            "magnitude": dict(MAGNITUDE_STATUS),
+            "magnitude": magnitude_status(),
             "docker": {"root": docker_root,
                        "root_exists": Path(docker_root).exists(), "freellmapi_up": tcp_open(FREE_HOST, 3001)},
             "fleet": {d["id"]: tcp_open(d["ip"], d["port"], 0.4) for d in load_adb_fleet()},
@@ -176,7 +176,7 @@ def live_stack_grounding() -> str:
     ports = {
         3001: tcp_open(FREE_HOST, 3001),
         8771: tcp_open("127.0.0.1", 8771),
-        18789: tcp_open("127.0.0.1", 18789),
+        10100: tcp_open("127.0.0.1", 10100),
         11434: tcp_open("127.0.0.1", 11434) if 11434 in legacy else False,
         1339: tcp_open(LLAMA_HOST, 1339) if 1339 in legacy else False,
     }
@@ -210,9 +210,9 @@ def live_stack_grounding() -> str:
         "lsof, Linux shell commands, or NVIDIA/ROCm tooling. "
         f"Ports: 3001 FreeLLMAPI={'OPEN' if ports[3001] else 'CLOSED'}, "
         f"8771 JARVIS={'OPEN' if ports[8771] else 'CLOSED'}, "
-        f"18789 OpenClaw={'OPEN' if ports.get(18789) else 'CLOSED'}, "
+        f"10100 Magnitude={'ACTIVE' if ports.get(10100) else 'DOWN'}, "
         + "".join(f"legacy {p}={'OPEN' if ports.get(p) else 'CLOSED'}. " for p in sorted(legacy)) +
-        "Sole inference backend is FreeLLMAPI :3001 (config/providers.toml); Magnitude :10100 is retired. "
+        "Primary inference backend is FreeLLMAPI :3001 (config/providers.toml); Magnitude :10100 is the ACTIVE local engine (loopback-only). "
         f"ADB fleet: {'; '.join(adb_states)}. "
         f"ReMoni repo={REMONI_DIR} exists={REMONI_DIR.is_dir()} debug_apk_count={apk_count}. "
         f"Infrastructure manifest and live drift: {json.dumps(infrastructure_state(), ensure_ascii=False)}. "
@@ -443,7 +443,7 @@ class TelemetryEngine:
         legacy = _legacy_ports()
         ollama_up, ollama_model, ollama_gpu = self._check_ollama()
         gate_3001 = tcp_open(FREE_HOST, 3001, 0.35)
-        openclaw_18789 = tcp_open("127.0.0.1", 18789, 0.35)
+        magnitude_10100 = tcp_open("127.0.0.1", 10100, 0.35)
         port_1339 = tcp_open(LLAMA_HOST, 1339, 0.35) if 1339 in legacy else False
         apipa = self._check_apipa()
 
@@ -499,8 +499,8 @@ class TelemetryEngine:
                 **({"ollama_up": ollama_up, "ollama_model": ollama_model, "ollama_gpu": ollama_gpu} if 11434 in legacy else {}),
                 **({"port_1339": port_1339} if 1339 in legacy else {}),
                 "gate_3001": gate_3001,
-                "openclaw_18789": openclaw_18789,
-                "magnitude": dict(MAGNITUDE_STATUS),
+                "magnitude_10100": magnitude_10100,
+                "magnitude": {**MAGNITUDE_STATUS, "reachable": magnitude_10100, "active": magnitude_10100},
                 "fleet": fleet_state, "ml_health": ml_health, "ml_status": ml_status,
                 "ml_samples": len(self.window), "auto_heal": self.auto_heal_enabled,
                 "pending_approval": self.pending_approval,
@@ -616,9 +616,10 @@ class TelemetryEngine:
         if "zero-wsl" in prompt.lower() and ("three-drive" in prompt.lower() or "3-drive" in prompt.lower()):
             infra = infrastructure_state()
             reply = ("Zero WSL: C: OS (%.1f GB free), D: user data, AI models and Dev.vhdx (%.1f GB free), "
-                     "E: ReFS workspace, SDK, caches and DockerData (%.1f GB free). Magnitude retired; "
+                     "E: ReFS workspace, SDK, caches and DockerData (%.1f GB free). Magnitude :10100 %s; "
                      "FreeLLMAPI=%s, A56=%s, S22U=%s; local backup folders=%d." %
                      (infra["drive_free_gb"]["C"], infra["drive_free_gb"]["D"], infra["drive_free_gb"]["E"],
+                      "ACTIVE" if infra["magnitude"]["active"] else "DOWN",
                       infra["docker"]["freellmapi_up"],
                       infra["fleet"].get("a56"), infra["fleet"].get("s22u"), len(infra["local_backup_dirs"])))
             append_jsonl(CHAT_LOG, {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "role": "JARVIS", "text": reply})
@@ -731,7 +732,7 @@ class Handler(ObservedHandler):
             })
         elif self.path == "/health":
             self._send(200, {"ok": True, "ml_status": engine.ml_status, "ml_samples": len(engine.window), "ml_health": engine.ml_health,
-                             "magnitude": dict(MAGNITUDE_STATUS)})
+                             "magnitude": magnitude_status()})
         elif self.path == "/state":
             with engine.lock:
                 self._send(200, dict(engine.snapshot or {}, infrastructure=infrastructure_state()))
@@ -973,7 +974,7 @@ def _jg_tcp_open(port, timeout=0.6):
 def _jg_live_telemetry_snapshot(cfg):
     legacy = _legacy_ports()
     ports = cfg.get("ports") or ([8771, 3001] + sorted(legacy))
-    ports = [p for p in ports if int(p) not in {10100, 11434, 1339, 8773, 31415, 2375} - legacy]
+    ports = [p for p in ports if int(p) not in {11434, 1339, 8773, 31415, 2375} - legacy]
     port_status = {str(p): _jg_tcp_open(p) for p in ports}
     adb_lines = []
     adb_bin = _jg_shutil.which("adb")
@@ -1804,7 +1805,7 @@ def _ask_build_system_prompt(live_probe: str) -> str:
         "STRICT RULES:\n"
         "1. Never claim you cannot check live connections or system state. Never output generic tutorial commands (no sudo, ss, lsof, bash, or Mac/Linux steps).\n"
         "2. Format using crisp, scannable bullet points optimized for a mobile screen (do NOT use markdown pipe tables).\n"
-        "3. Always end operational/diagnostic replies with a `## Gold-Standard Action Plan` section listing 2-4 concrete, safe, non-destructive steps tailored to the exact live anomalies found (respecting Zero-C, Zero Local Backups, 127.0.0.1 loopback services, and never touching Windows Defender, AnyDesk, Shizuku, SystemUI Tuner, or Galaxy A56 com.shamim.remotemonitor).\n\n"
+        "3. Always end operational/diagnostic replies with a `## Next Steps` section listing 2-4 concrete, safe, non-destructive steps tailored to the exact live anomalies found (respecting Zero-C, Zero Local Backups, 127.0.0.1 loopback services, and never touching Windows Defender, AnyDesk, Shizuku, SystemUI Tuner, or Galaxy A56 com.shamim.remotemonitor).\n\n"
         + live_probe
     )
 

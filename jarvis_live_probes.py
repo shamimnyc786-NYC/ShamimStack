@@ -22,7 +22,6 @@ ACTIVE_LOOPBACK_PORTS: tuple[tuple[int, str], ...] = (
     (8772, "Telemetry"),
     (3001, "FreeLLMAPI"),
     (10100, "Magnitude"),
-    (18789, "OpenClaw"),
 )
 
 RETIRED_PORTS: tuple[tuple[int, str], ...] = (
@@ -309,7 +308,7 @@ def collect_structured_probes() -> dict[str, Any]:
 
 
 def build_safe_action_plan(prompt: str, probes: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Build a concrete, non-destructive Gold-Standard remediation plan based on live probes."""
+    """Build a concrete, non-destructive remediation plan based on live probes."""
     snap = probes or collect_structured_probes()
     low = (prompt or "").lower()
     steps: list[dict[str, str]] = []
@@ -354,7 +353,7 @@ def build_safe_action_plan(prompt: str, probes: dict[str, Any] | None = None) ->
 
     return {
         "id": f"plan_{int(time.time())}",
-        "title": "Gold-Standard Safe Action Plan",
+        "title": "Safe Action Plan",
         "summary": f"{len(steps)} non-destructive step(s) with before/after safety verification.",
         "steps": steps,
     }

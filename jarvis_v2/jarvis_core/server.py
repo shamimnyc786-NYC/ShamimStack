@@ -1,13 +1,16 @@
 from __future__ import annotations
 import json
+import os
 import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 import uvicorn
 
-from . import config, telemetry
-import psutil
+from . import config, ops_reports, telemetry
 from .brain import JarvisBrain
 from . import parallel_router
 from .parallel_router import router as dispatch_router
@@ -129,88 +132,156 @@ def approve_ticket(ticket_id: str):
 def deny_ticket(ticket_id: str):
     return brain.acp.resolve_approval(ticket_id, approve=False)
 
+# /ask runs the brain on a worker thread and waits at most ASK_TIMEOUT_S. Windows has no
+# signal.SIGALRM, so a thread future is the portable way to bound the wait. A timed-out
+# brain call keeps running in its worker until it returns; the client is answered now.
+ASK_TIMEOUT_S = float(os.environ.get("JARVIS_ASK_TIMEOUT", "45"))
+_ASK_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="jarvis-ask")
+
+
 @app.post("/ask")
 def ask(req: AskRequest):
     q = (req.prompt or req.message or req.query or "").strip()
     if q:
         _append_history("YOU", q)
-    
-    import signal
-    
-    class TimeoutError(Exception):
-        pass
-    
-    def _signal_handler(signum, frame):
-        raise TimeoutError("Request timed out")
-    
-    old_handler = signal.signal(signal.SIGALRM, _signal_handler)
-    signal.alarm(45)  # 45 second timeout
-    
+    future = _ASK_POOL.submit(brain.ask, q, reset_session=req.reset_session, model=req.model, mode=req.mode)
     try:
-        res = brain.ask(q, reset_session=req.reset_session, model=req.model, mode=req.mode)
-        signal.alarm(0)  # Cancel alarm
-        _append_history(
-            "JARVIS",
-            res.get("reply", ""),
-            {"backend": res.get("backend"), "tools": res.get("tools_used", [])},
-        )
-        return res
-    except TimeoutError:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, old_handler)
-        return {
-            "ok": False,
-            "backend": "timeout",
-            "reply": "Request timed out after 45 seconds. Please try again with a shorter prompt.",
-            "tools_used": []
-        }
-    finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, old_handler)
+        res = future.result(timeout=ASK_TIMEOUT_S)
+    except FutureTimeout:
+        future.cancel()
+        reply = f"Request timed out after {ASK_TIMEOUT_S:g} seconds. Please try again or shorten the prompt."
+        _append_history("JARVIS", reply, {"backend": "timeout"})
+        return JSONResponse(status_code=504, content={
+            "ok": False, "backend": "timeout", "error": "timeout", "timeout_s": ASK_TIMEOUT_S,
+            "reply": reply, "tools_used": [],
+        })
+    except Exception as exc:  # brain.ask normally catches its own errors; this is the backstop
+        error = f"{type(exc).__name__}: {str(exc)[:200]}"
+        _append_history("JARVIS", f"[error] {error}", {"backend": "error"})
+        return JSONResponse(status_code=500, content={
+            "ok": False, "backend": "error", "error": error, "reply": f"JARVIS error: {error}", "tools_used": [],
+        })
+    _append_history(
+        "JARVIS",
+        res.get("reply", ""),
+        {"backend": res.get("backend"), "tools": res.get("tools_used", [])},
+    )
+    return res
+
+
+@app.get("/projects-audit")
+def projects_audit():
+    return ops_reports.projects_audit()
+
+
+MAX_JSON_BODY = 16 * 1024
+
+
+def _bad_request(error: str, **extra) -> JSONResponse:
+    return JSONResponse(status_code=400, content={"ok": False, "error": error, **extra})
+
+
+async def _read_json_object(request: Request, allowed: set[str]) -> tuple[dict | None, JSONResponse | None]:
+    """Parse a small JSON object body. Anything malformed, oversized or unexpected is a 400."""
+    declared = request.headers.get("content-length")
+    if declared is not None:
+        try:
+            if int(declared) > MAX_JSON_BODY:
+                return None, _bad_request(f"Body too large (limit {MAX_JSON_BODY} bytes).")
+        except ValueError:
+            return None, _bad_request("Invalid Content-Length header.")
+    raw = await request.body()
+    if len(raw) > MAX_JSON_BODY:
+        return None, _bad_request(f"Body too large (limit {MAX_JSON_BODY} bytes).")
+    if not raw.strip():
+        return None, _bad_request("Empty body; a JSON object is required.")
+    try:
+        data = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        return None, _bad_request("Body is not valid JSON.")
+    if not isinstance(data, dict):
+        return None, _bad_request("Body must be a JSON object.")
+    unknown = sorted(set(data) - allowed)
+    if unknown:
+        return None, _bad_request(f"Unknown field(s): {', '.join(unknown)}.")
+    return data, None
+
+
+OPTIMIZE_ACTIONS = ("bak_report", "digest_labels", "full_report")
+
+
+@app.post("/projects-optimize")
+async def projects_optimize(request: Request):
+    """Report-only optimizer. It never deletes *.bak files and never runs sync_all."""
+    data, err = await _read_json_object(request, {"action", "repos"})
+    if err:
+        return err
+    action = data.get("action")
+    if action not in OPTIMIZE_ACTIONS:
+        return _bad_request(f"'action' is required and must be one of: {', '.join(OPTIMIZE_ACTIONS)}.",
+                            allowed_actions=list(OPTIMIZE_ACTIONS))
+    repos = ops_reports.discover_git_repos()
+    wanted = data.get("repos")
+    if wanted is not None:
+        if (not isinstance(wanted, list) or not 0 < len(wanted) <= 50
+                or not all(isinstance(r, str) and 0 < len(r) <= 100 for r in wanted)):
+            return _bad_request("'repos' must be a list of 1-50 repo names.")
+        known = {r["name"].lower(): r for r in repos}
+        missing = sorted({r for r in wanted if r.lower() not in known})
+        if missing:
+            return _bad_request(f"Unknown repo(s): {', '.join(missing)}.", known_repos=sorted(r["name"] for r in repos))
+        repos = [known[r.lower()] for r in dict.fromkeys(wanted)]
+
+    out: dict = {"ok": True, "action": action, "mode": "report-only", "deleted": 0,
+                 "repos": [r["name"] for r in repos]}
+    if action in ("bak_report", "full_report"):
+        out["bak_report"] = await run_in_threadpool(ops_reports.bak_report, repos)
+    if action in ("digest_labels", "full_report"):
+        labels = await run_in_threadpool(ops_reports.digest_labels)
+        conflicts = await run_in_threadpool(ops_reports.scan_label_conflicts)
+        out["digest_watchdog"] = {"labels": labels, "label_conflicts": conflicts,
+                                  "labels_clean": not conflicts}
+    return out
+
+
+@app.post("/email-report")
+async def email_report(request: Request):
+    """Send a FLEET/PROJ/CMD/OPS report to the single authorized recipient.
+
+    Always returns {"ok", "sent", "message_id", "error"}. A recipient cannot be chosen by the
+    caller; dry_run checks the configuration and never sends.
+    """
+    data, err = await _read_json_object(request, {"source", "subject", "body", "dry_run"})
+    if err:
+        return _email_error(err)
+    source = str(data.get("source", "")).strip().upper()
+    subject = data.get("subject", "")
+    body = data.get("body", "")
+    dry_run = data.get("dry_run", False)
+    if source not in ops_reports.REPORT_SOURCES:
+        return _email_error(_bad_request(f"'source' must be one of: {', '.join(sorted(ops_reports.REPORT_SOURCES))}."))
+    if not isinstance(subject, str) or not subject.strip() or len(subject) > 200:
+        return _email_error(_bad_request("'subject' must be a non-empty string of at most 200 characters."))
+    if not isinstance(body, str) or not body.strip():
+        return _email_error(_bad_request("'body' must be a non-empty string."))
+    if not isinstance(dry_run, bool):
+        return _email_error(_bad_request("'dry_run' must be true or false."))
+    subject = " ".join(subject.split())  # no header injection via CR/LF
+    issues = ops_reports.digest_label_issues(subject + "\n" + body)
+    if issues:
+        return _email_error(_bad_request("Report violates the digest label policy: " + "; ".join(issues) + "."))
+    return await run_in_threadpool(ops_reports.send_report, source, subject, body, dry_run)
+
+
+def _email_error(resp: JSONResponse) -> JSONResponse:
+    """Re-shape a 400 into the email contract: {"ok", "sent", "message_id", "error"}."""
+    error = json.loads(resp.body).get("error")
+    return JSONResponse(status_code=400, content={"ok": False, "sent": False, "message_id": None, "error": error})
+
+
 def main():
     uvicorn.run(app, host=config.JARVIS_HOST, port=config.JARVIS_PORT, log_level="warning")
 
+
 if __name__ == "__main__":
     main()
-
-
-
-@app.get('/projects-audit')
-def projects_audit():
-    from pathlib import Path
-    workspaces_dir = Path(r'\\E\\Workspaces')
-    git_repos = []
-    if workspaces_dir.exists():
-        for item in workspaces_dir.iterdir():
-            if item.is_dir():
-                git_dir = item / '.git'
-                if git_dir.is_dir():
-                    junctions = []
-                    for child in item.iterdir():
-                        if child.is_dir() or child.is_file():
-                            try:
-                                if child.is_symlink():
-                                    junctions.append(str(child))
-                            except: pass
-                    git_repos.append({'name': item.name, 'path': str(item), 'has_git': True, 'junctions': junctions})
-    zero_c_status = {'c_drive_usage': None, 'e_drive_usage': None, 'active_ports': {}, 'retired_ports_closed': True}
-    import psutil
-    try:
-        c_drive = psutil.disk_usage('C:/')
-        zero_c_status['c_drive_usage'] = {'free_gb': round(c_drive.free / (1024**3), 1), 'used_pct': c_drive.percent}
-    except: pass
-    try:
-        e_drive = psutil.disk_usage('E:/')
-        zero_c_status['e_drive_usage'] = {'free_gb': round(e_drive.free / (1024**3), 1), 'used_pct': e_drive.percent}
-    except: pass
-    from local_delegate import _port_open
-    active_ports = {}
-    for port_name, port_num in [('jarvis', 8771), ('freellmapi', 3001), ('telemetry', 8772)]:
-        active_ports[port_name] = _port_open(port_num)
-    retired_ports = [11434, 1339, 31415, 8773, 2375]
-    all_closed = all(not _port_open(p) for p in retired_ports)
-    zero_c_status['active_ports'] = active_ports
-    zero_c_status['retired_ports_all_closed'] = all_closed
-    zero_c_status['openclaw_uninstalled'] = not _port_open(18789)
-    zero_c_status['magnitude_active'] = _port_open(10100)
-    return {'ok': True, 'git_repos': git_repos, 'zero_c_compliance': zero_c_status, 'message': 'Projects audit completed successfully'}
