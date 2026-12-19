@@ -7,6 +7,7 @@ from pydantic import BaseModel
 import uvicorn
 
 from . import config, telemetry
+import psutil
 from .brain import JarvisBrain
 from . import parallel_router
 from .parallel_router import router as dispatch_router
@@ -133,17 +134,83 @@ def ask(req: AskRequest):
     q = (req.prompt or req.message or req.query or "").strip()
     if q:
         _append_history("YOU", q)
-    res = brain.ask(q, reset_session=req.reset_session, model=req.model, mode=req.mode)
-    _append_history(
-        "JARVIS",
-        res.get("reply", ""),
-        {"backend": res.get("backend"), "tools": res.get("tools_used", [])},
-    )
-    return res
-
+    
+    import signal
+    
+    class TimeoutError(Exception):
+        pass
+    
+    def _signal_handler(signum, frame):
+        raise TimeoutError("Request timed out")
+    
+    old_handler = signal.signal(signal.SIGALRM, _signal_handler)
+    signal.alarm(45)  # 45 second timeout
+    
+    try:
+        res = brain.ask(q, reset_session=req.reset_session, model=req.model, mode=req.mode)
+        signal.alarm(0)  # Cancel alarm
+        _append_history(
+            "JARVIS",
+            res.get("reply", ""),
+            {"backend": res.get("backend"), "tools": res.get("tools_used", [])},
+        )
+        return res
+    except TimeoutError:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old_handler)
+        return {
+            "ok": False,
+            "backend": "timeout",
+            "reply": "Request timed out after 45 seconds. Please try again with a shorter prompt.",
+            "tools_used": []
+        }
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old_handler)
 def main():
     uvicorn.run(app, host=config.JARVIS_HOST, port=config.JARVIS_PORT, log_level="warning")
 
 if __name__ == "__main__":
     main()
 
+
+
+@app.get('/projects-audit')
+def projects_audit():
+    from pathlib import Path
+    workspaces_dir = Path(r'\\E\\Workspaces')
+    git_repos = []
+    if workspaces_dir.exists():
+        for item in workspaces_dir.iterdir():
+            if item.is_dir():
+                git_dir = item / '.git'
+                if git_dir.is_dir():
+                    junctions = []
+                    for child in item.iterdir():
+                        if child.is_dir() or child.is_file():
+                            try:
+                                if child.is_symlink():
+                                    junctions.append(str(child))
+                            except: pass
+                    git_repos.append({'name': item.name, 'path': str(item), 'has_git': True, 'junctions': junctions})
+    zero_c_status = {'c_drive_usage': None, 'e_drive_usage': None, 'active_ports': {}, 'retired_ports_closed': True}
+    import psutil
+    try:
+        c_drive = psutil.disk_usage('C:/')
+        zero_c_status['c_drive_usage'] = {'free_gb': round(c_drive.free / (1024**3), 1), 'used_pct': c_drive.percent}
+    except: pass
+    try:
+        e_drive = psutil.disk_usage('E:/')
+        zero_c_status['e_drive_usage'] = {'free_gb': round(e_drive.free / (1024**3), 1), 'used_pct': e_drive.percent}
+    except: pass
+    from local_delegate import _port_open
+    active_ports = {}
+    for port_name, port_num in [('jarvis', 8771), ('freellmapi', 3001), ('telemetry', 8772)]:
+        active_ports[port_name] = _port_open(port_num)
+    retired_ports = [11434, 1339, 31415, 8773, 2375]
+    all_closed = all(not _port_open(p) for p in retired_ports)
+    zero_c_status['active_ports'] = active_ports
+    zero_c_status['retired_ports_all_closed'] = all_closed
+    zero_c_status['openclaw_uninstalled'] = not _port_open(18789)
+    zero_c_status['magnitude_active'] = _port_open(10100)
+    return {'ok': True, 'git_repos': git_repos, 'zero_c_compliance': zero_c_status, 'message': 'Projects audit completed successfully'}
